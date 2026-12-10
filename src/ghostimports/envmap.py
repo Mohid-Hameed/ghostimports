@@ -52,7 +52,7 @@ def load_env(python: Path) -> EnvInfo | None:
             timeout=TIMEOUT_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired, UnicodeDecodeError) as error:
         return _warn(python, str(error))
     if completed.returncode != 0:
         detail = completed.stderr.strip().splitlines()[-1:] or [f"exit code {completed.returncode}"]
@@ -60,13 +60,20 @@ def load_env(python: Path) -> EnvInfo | None:
     try:
         payload = json.loads(completed.stdout)
         import_map = {
-            module: tuple(sorted({normalize_name(dist) for dist in dists}))
+            module: tuple(sorted({normalize_name(dist) for dist in _name_list(dists)}))
             for module, dists in payload["packages"].items()
         }
-        installed = frozenset(normalize_name(name) for name in payload["installed"])
+        installed = frozenset(normalize_name(name) for name in _name_list(payload["installed"]))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         return _warn(python, f"unexpected output ({error})")
     return EnvInfo(import_map=import_map, installed=installed)
+
+
+def _name_list(value: object) -> list[str]:
+    # A bare string would otherwise be iterated one character at a time.
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        raise TypeError(f"expected a list of names, got {value!r}")
+    return value
 
 
 def _warn(python: Path, reason: str) -> None:
