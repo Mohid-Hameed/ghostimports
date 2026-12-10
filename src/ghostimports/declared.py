@@ -73,6 +73,10 @@ def parse_pyproject(path: Path) -> list[DeclaredDep]:
             document = tomllib.load(handle)
     except tomllib.TOMLDecodeError as error:
         raise DeclaredDependencyError(f"{path}: invalid TOML: {error}") from error
+    except UnicodeDecodeError as error:
+        raise DeclaredDependencyError(f"{path}: not valid UTF-8 text: {error}") from error
+    except OSError as error:
+        raise DeclaredDependencyError(f"{path}: cannot be read: {error}") from error
 
     project = _table(document.get("project", {}), "[project]", path)
     dependencies = _requirement_list(
@@ -88,7 +92,7 @@ def parse_pyproject(path: Path) -> list[DeclaredDep]:
     groups = _table(document.get("dependency-groups", {}), "[dependency-groups]", path)
     for group_name, requirements in groups.items():
         listed = _requirement_list(requirements, f"dependency-groups.{group_name}", path)
-        deps.extend(_deps_from_requirements(listed, "dev", path))
+        deps.extend(_deps_from_requirements(listed, f"group:{group_name}", path))
     return deps
 
 
@@ -115,6 +119,8 @@ def parse_requirements(path: Path) -> list[DeclaredDep]:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:
         raise DeclaredDependencyError(f"{path}: not valid UTF-8 text: {error}") from error
+    except OSError as error:
+        raise DeclaredDependencyError(f"{path}: cannot be read: {error}") from error
     requirements = []
     for line in _logical_lines(text):
         line = _INLINE_COMMENT.sub("", line).strip()

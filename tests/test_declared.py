@@ -4,6 +4,7 @@ import pytest
 
 from ghostimports.declared import (
     DeclaredDep,
+    DeclaredDependencyError,
     normalize_name,
     parse_pyproject,
     parse_requirements,
@@ -97,9 +98,33 @@ lint = ["ruff"]
         DeclaredDep("pyyaml", "main", path),
         DeclaredDep("orjson", "optional:fast", path),
         DeclaredDep("pillow", "optional:img", path),
-        DeclaredDep("pytest", "dev", path),
-        DeclaredDep("ruff", "dev", path),
+        DeclaredDep("pytest", "group:dev", path),
+        DeclaredDep("ruff", "group:lint", path),
     ]
+
+
+def test_parse_pyproject_with_invalid_utf8_raises_declared_dependency_error(tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_bytes(b'[project]\nname = "\xff\xfe"\n')
+
+    with pytest.raises(DeclaredDependencyError, match="pyproject.toml.*UTF-8"):
+        parse_pyproject(path)
+
+
+def test_parse_pyproject_on_a_directory_raises_declared_dependency_error(tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.mkdir()
+
+    with pytest.raises(DeclaredDependencyError, match="cannot be read"):
+        parse_pyproject(path)
+
+
+def test_parse_requirements_on_a_directory_raises_declared_dependency_error(tmp_path):
+    path = tmp_path / "requirements.txt"
+    path.mkdir()
+
+    with pytest.raises(DeclaredDependencyError, match="cannot be read"):
+        parse_requirements(path)
 
 
 def test_parse_pyproject_without_dependency_tables(tmp_path):

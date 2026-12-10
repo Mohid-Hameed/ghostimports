@@ -37,6 +37,14 @@ def test_malformed_pyproject_is_a_usage_error_not_a_traceback(tmp_path, capsys):
     assert "pyproject.toml" in err
 
 
+def test_pyproject_with_invalid_utf8_is_a_usage_error(tmp_path, capsys):
+    write(tmp_path, "app.py", "import yaml\n")
+    write(tmp_path, "pyproject.toml", b'[project]\nname = "\xff\xfe"\n')
+    code, _, err = run_check(tmp_path, capsys)
+    assert_clean_failure(code, err)
+    assert "pyproject.toml" in err
+
+
 def test_requirements_with_invalid_utf8_is_a_usage_error(tmp_path, capsys):
     write(tmp_path, "app.py", "import yaml\n")
     write(tmp_path, "requirements.txt", b"requests\n\xff\xfe\x00bad\n")
@@ -72,9 +80,8 @@ def test_directory_named_like_a_requirements_file_is_not_a_crash(tmp_path, capsy
     (tmp_path / "requirements-extra.txt").mkdir()
     code, out, err = run_check(tmp_path, capsys)
     assert "Traceback" not in err
-    assert code in (1, 2)
-    if code == 1:
-        assert "undeclared: requests" in out
+    assert code == 1
+    assert "undeclared: requests" in out
 
 
 def test_check_rejects_a_file_path(tmp_path, capsys):
