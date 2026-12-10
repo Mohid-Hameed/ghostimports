@@ -44,22 +44,25 @@ def declared_dependencies(root: Path) -> list[DeclaredDep]:
     return deps
 
 
-def _first_record_per_module(records: list[ImportRecord]) -> dict[str, ImportRecord]:
-    first_seen: dict[str, ImportRecord] = {}
+def _first_record_per_import(
+    records: list[ImportRecord],
+) -> dict[tuple[str, str, str], ImportRecord]:
+    """Key by module and resolved distribution: "google" may mean protobuf or something else."""
+    first_seen: dict[tuple[str, str, str], ImportRecord] = {}
     for record in records:
-        first_seen.setdefault(record.module, record)
+        distribution, resolved_by = resolve_by_alias(record.dotted_name or record.module)
+        first_seen.setdefault((record.module, distribution, resolved_by), record)
     return first_seen
 
 
 def analyze(root: Path) -> Report:
     declared_names = {dep.name for dep in declared_dependencies(root)}
-    first_seen = _first_record_per_module(list(third_party(scan_dir(root), root)))
+    first_seen = _first_record_per_import(list(third_party(scan_dir(root), root)))
     report = Report()
-    for module in sorted(first_seen):
-        distribution, resolved_by = resolve_by_alias(module)
+    for module, distribution, resolved_by in sorted(first_seen):
         if normalize_name(distribution) in declared_names:
             continue
-        record = first_seen[module]
+        record = first_seen[(module, distribution, resolved_by)]
         report.undeclared.append(
             UndeclaredImport(module, distribution, resolved_by, record.file, record.line)
         )

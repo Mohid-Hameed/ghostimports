@@ -11,7 +11,7 @@ from pathlib import Path
 # A requirement starts with its name; what follows must be an extra, specifier, marker,
 # direct-reference "@" or the end. This rejects URLs ("https://...") and paths ("pkg/sub").
 _REQUIREMENT_NAME = re.compile(
-    r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[|[<>=!~;@(]|$)"
+    r"^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\s+--|\s*(?:\[|[<>=!~;@(]|$))"
 )
 _INLINE_COMMENT = re.compile(r"\s+#.*$")
 _SEPARATOR_RUN = re.compile(r"[-_.]+")
@@ -63,7 +63,8 @@ def parse_pyproject(path: Path) -> list[DeclaredDep]:
 def _logical_lines(text: str) -> Iterator[str]:
     pending = ""
     for physical in text.splitlines():
-        if physical.endswith("\\"):
+        # pip does not continue a comment line onto the next line.
+        if physical.endswith("\\") and not physical.lstrip().startswith("#"):
             pending += physical[:-1] + " "
             continue
         yield pending + physical
@@ -79,7 +80,7 @@ def parse_requirements(path: Path) -> list[DeclaredDep]:
     """
     group = "dev" if "dev" in path.name.lower() else "main"
     requirements = []
-    for line in _logical_lines(path.read_text(encoding="utf-8")):
+    for line in _logical_lines(path.read_text(encoding="utf-8-sig")):
         line = _INLINE_COMMENT.sub("", line).strip()
         if not line or line.startswith(("#", "-")):
             continue
