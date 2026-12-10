@@ -5,9 +5,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ghostimports import __version__
-from ghostimports.analyze import Report, analyze
+from ghostimports.analyze import ImportFinding, Report, analyze
 from ghostimports.classify import third_party
 from ghostimports.declared import DeclaredDependencyError
+from ghostimports.envmap import EnvInfo, find_python, load_env
 from ghostimports.scanner import ImportRecord, scan_dir
 
 
@@ -29,15 +30,34 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser.add_argument(
         "--exit-zero", action="store_true", help="exit 0 even when there are findings"
     )
+    environment = check_parser.add_mutually_exclusive_group()
+    environment.add_argument(
+        "--python",
+        type=Path,
+        metavar="PATH",
+        help="interpreter whose installed packages are checked "
+        "(default: <path>/.venv/bin/python, else the running interpreter)",
+    )
+    environment.add_argument(
+        "--no-env",
+        action="store_true",
+        help="skip reading the environment and use only the alias table",
+    )
     return parser
 
 
 def _format_report_lines(report: Report) -> list[str]:
-    return [
-        f"undeclared: {finding.module} ({finding.distribution}, via {finding.resolved_by})"
-        f"  {finding.file.as_posix()}:{finding.line}"
-        for finding in report.undeclared
-    ]
+    def describe(finding: ImportFinding) -> str:
+        return (
+            f"{finding.module} ({finding.distribution}, via {finding.resolved_by})"
+            f"  {finding.file.as_posix()}:{finding.line}"
+        )
+
+    return (
+        [f"undeclared: {describe(finding)}" for finding in report.undeclared]
+        + [f"not installed: {describe(finding)}" for finding in report.not_installed]
+        + [f"unused: {dependency.name}" for dependency in report.unused]
+    )
 
 
 def _format_import_lines(records: Sequence[ImportRecord]) -> list[str]:
@@ -73,8 +93,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.path.is_dir():
             print(f"ghostimports: not a directory: {args.path}", file=sys.stderr)
             return 2
+        env: EnvInfo | None = None
+        if not args.no_env:
+            env = load_env(find_python(args.path, args.python))
         try:
-            report = analyze(args.path)
+            report = analyze(args.path, env)
         except DeclaredDependencyError as error:
             print(f"ghostimports: {error}", file=sys.stderr)
             return 2
