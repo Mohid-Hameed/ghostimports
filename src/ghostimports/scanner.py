@@ -6,7 +6,7 @@ import ast
 import os
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 IGNORED_DIR_NAMES = frozenset({".venv", "venv", "build", "dist", "node_modules", "__pycache__"})
@@ -17,6 +17,9 @@ class ImportRecord:
     module: str
     file: Path
     line: int
+    # Full dotted name, needed to tell apart distributions sharing a namespace package
+    # such as "google". Excluded from equality so records compare by module, file and line.
+    dotted_name: str = field(default="", compare=False)
 
 
 def _is_ignored_dir(name: str) -> bool:
@@ -36,9 +39,9 @@ def _imports_in_tree(tree: ast.AST, file: Path) -> Iterator[ImportRecord]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                yield ImportRecord(alias.name.split(".")[0], file, node.lineno)
+                yield ImportRecord(alias.name.split(".")[0], file, node.lineno, alias.name)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            yield ImportRecord(node.module.split(".")[0], file, node.lineno)
+            yield ImportRecord(node.module.split(".")[0], file, node.lineno, node.module)
 
 
 def scan_dir(path: Path) -> Iterator[ImportRecord]:
