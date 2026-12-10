@@ -51,7 +51,7 @@ def scan_dir(path: Path) -> Iterator[ImportRecord]:
         relative_file = source_file.relative_to(root)
         try:
             tree = ast.parse(source_file.read_bytes(), filename=str(relative_file))
-        except (SyntaxError, ValueError) as error:
+        except (OSError, SyntaxError, ValueError) as error:
             print(f"ghostimports: skipping {relative_file}: {error}", file=sys.stderr)
             continue
         records = sorted(_imports_in_tree(tree, relative_file), key=lambda r: r.line)

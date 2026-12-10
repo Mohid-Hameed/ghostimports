@@ -43,6 +43,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.version:
         print(f"ghostimports {__version__}")
+    elif args.command is None:
+        parser.error("a subcommand is required (imports)")
     elif args.command == "imports":
         if not args.path.is_dir():
             print(f"ghostimports: not a directory: {args.path}", file=sys.stderr)
