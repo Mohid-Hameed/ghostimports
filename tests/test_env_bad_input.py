@@ -31,22 +31,22 @@ def test_interpreter_timeout_warns_and_returns_none(tmp_path, monkeypatch, capsy
     assert "warning" in capsys.readouterr().err
 
 
-def test_distribution_list_given_as_a_string_is_not_read_per_character(tmp_path):
+def test_distribution_list_given_as_a_string_is_not_read_per_character(tmp_path, capsys):
     python = fake_interpreter(
         tmp_path,
         'print(\'{"packages": {"yaml": "PyYAML"}, "installed": []}\')',
     )
-    env = load_env(python)
-    assert env is None or env.import_map["yaml"] == ("pyyaml",)
+    assert load_env(python) is None
+    assert "unexpected output" in capsys.readouterr().err
 
 
-def test_installed_given_as_a_string_is_not_read_per_character(tmp_path):
+def test_installed_given_as_a_string_is_not_read_per_character(tmp_path, capsys):
     python = fake_interpreter(
         tmp_path,
         'print(\'{"packages": {}, "installed": "requests"}\')',
     )
-    env = load_env(python)
-    assert env is None or env.installed == frozenset({"requests"})
+    assert load_env(python) is None
+    assert "unexpected output" in capsys.readouterr().err
 
 
 def test_null_json_output_warns(tmp_path, capsys):

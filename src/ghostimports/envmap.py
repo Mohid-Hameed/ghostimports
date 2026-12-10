@@ -32,9 +32,10 @@ def find_python(root: Path, explicit: Path | None = None) -> Path:
     """Pick --python, else the repo's .venv interpreter if present, else this interpreter."""
     if explicit is not None:
         return explicit
-    venv_python = root / ".venv" / "bin" / "python"
-    if venv_python.exists():
-        return venv_python
+    for relative in (".venv/bin/python", ".venv/Scripts/python.exe"):
+        venv_python = root / relative
+        if venv_python.exists():
+            return venv_python
     return Path(sys.executable)
 
 

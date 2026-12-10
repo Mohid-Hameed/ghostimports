@@ -23,7 +23,7 @@ ghostimports check DIR [--python PATH | --no-env] [--exit-zero]
 - `not installed`: an import whose distribution is missing from the target interpreter.
 - `unused`: a main dependency that is never imported. Optional and dev groups are not checked.
 
-Imports are mapped to distributions through the interpreter's installed metadata, then the alias table (`yaml` -> `PyYAML`), then the import name. The interpreter is `--python PATH`, else `DIR/.venv/bin/python` if it exists, else the interpreter running ghostimports. `--no-env` skips the interpreter and uses only the alias table. If the interpreter cannot be run, a warning goes to stderr and the alias table is used.
+Imports are mapped to distributions through the interpreter's installed metadata, then the alias table (`yaml` -> `PyYAML`), then the import name. The interpreter is `--python PATH`, else `DIR/.venv/bin/python` (`DIR/.venv/Scripts/python.exe` on Windows) if it exists, else the interpreter running ghostimports. `--no-env` skips the interpreter and uses only the alias table. If the interpreter cannot be run, a warning goes to stderr and the alias table is used.
 
 ### Sample
 

@@ -82,5 +82,13 @@ def test_find_python_uses_repo_venv_when_present(tmp_path):
     assert find_python(tmp_path) == venv_python
 
 
+def test_find_python_uses_windows_venv_layout(tmp_path):
+    venv_python = tmp_path / ".venv" / "Scripts" / "python.exe"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("")
+
+    assert find_python(tmp_path) == venv_python
+
+
 def test_find_python_falls_back_to_current_interpreter(tmp_path):
     assert find_python(tmp_path) == Path(sys.executable)
