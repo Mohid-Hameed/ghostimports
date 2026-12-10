@@ -16,7 +16,7 @@ def write(root: Path, relative: str, text: str | bytes) -> None:
 
 def run_check(root: Path, capsys) -> tuple[int, str, str]:
     try:
-        code = main(["check", str(root)])
+        code = main(["check", "--no-env", str(root)])
     except SystemExit as exit_request:
         code = exit_request.code
     captured = capsys.readouterr()
@@ -93,7 +93,7 @@ def test_check_rejects_a_file_path(tmp_path, capsys):
 
 
 def test_check_without_path_and_with_unknown_option_are_usage_errors(tmp_path, capsys):
-    for argv in (["check"], ["check", str(tmp_path), "--bogus"]):
+    for argv in (["check"], ["check", "--no-env", str(tmp_path), "--bogus"]):
         with pytest.raises(SystemExit) as exit_request:
             main(argv)
         assert exit_request.value.code == 2
