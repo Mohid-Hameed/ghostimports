@@ -68,9 +68,7 @@ def test_venv_interpreter_drives_full_output(tmp_path):
     assert completed.stderr == ""
     assert completed.stdout.splitlines() == [
         "undeclared: PIL (pillow, via alias)  src/demo/app.py:4",
-        "undeclared: ujson (ujson, via name)  src/demo/app.py:6",
         "undeclared: yaml (pyyaml, via env)  src/demo/app.py:3",
-        "not installed: ujson (ujson, via name)  src/demo/app.py:6",
         "unused: click",
     ]
 

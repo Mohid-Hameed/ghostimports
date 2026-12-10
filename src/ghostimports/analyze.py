@@ -24,6 +24,7 @@ class ImportFinding:
     resolved_by: str
     file: Path
     line: int
+    kind: str = "hard"
 
 
 @dataclass(frozen=True)
@@ -37,10 +38,14 @@ class Report:
     undeclared: list[ImportFinding] = field(default_factory=list)
     not_installed: list[ImportFinding] = field(default_factory=list)
     unused: list[UnusedDependency] = field(default_factory=list)
+    # Undeclared imports that only test files make.
+    undeclared_test: list[ImportFinding] = field(default_factory=list)
+    # Undeclared guarded or TYPE_CHECKING imports; informational, never fail the gate.
+    optional: list[ImportFinding] = field(default_factory=list)
 
     @property
     def has_findings(self) -> bool:
-        return bool(self.undeclared or self.not_installed or self.unused)
+        return bool(self.undeclared or self.undeclared_test or self.not_installed or self.unused)
 
 
 def declared_dependencies(root: Path) -> list[DeclaredDep]:
@@ -76,33 +81,64 @@ def _resolve(record: ImportRecord, env: EnvInfo | None) -> _Resolution:
     return _Resolution((normalize_name(alias_distribution),), alias_source, alias_distribution)
 
 
-def _first_record_per_import(
+def _is_test_file(file: Path) -> bool:
+    return (
+        bool({"tests", "test"}.intersection(file.parts[:-1]))
+        or file.name == "conftest.py"
+        or file.name.startswith("test_")
+        or file.stem.endswith("_test")
+    )
+
+
+def _records_per_import(
     records: list[ImportRecord], env: EnvInfo | None
-) -> dict[tuple[str, _Resolution], ImportRecord]:
+) -> dict[tuple[str, _Resolution], list[ImportRecord]]:
     """Key by module and resolution: "google" may mean protobuf or something else."""
-    first_seen: dict[tuple[str, _Resolution], ImportRecord] = {}
+    grouped: dict[tuple[str, _Resolution], list[ImportRecord]] = {}
     for record in records:
-        first_seen.setdefault((record.module, _resolve(record, env)), record)
-    return first_seen
+        grouped.setdefault((record.module, _resolve(record, env)), []).append(record)
+    return grouped
+
+
+def _representative(records: list[ImportRecord]) -> tuple[str, ImportRecord]:
+    """Pick the bucket and record for one import: hard beats optional beats test-only."""
+    production = [record for record in records if not _is_test_file(record.file)]
+    for record in production:
+        if record.kind == "hard":
+            return "hard", record
+    if production:
+        return "optional", production[0]
+    return "test", records[0]
 
 
 def analyze(root: Path, env: EnvInfo | None = None) -> Report:
     """Compare imports with declarations; env is None to rely on the alias table alone."""
     declared = declared_dependencies(root)
     declared_names = {dep.name for dep in declared}
-    first_seen = _first_record_per_import(list(third_party(scan_dir(root), root)), env)
+    grouped = _records_per_import(list(third_party(scan_dir(root), root)), env)
     report = Report()
     used_names: set[str] = set()
-    for module, resolution in sorted(first_seen, key=lambda key: (key[0], key[1].distributions)):
-        record = first_seen[(module, resolution)]
+    for module, resolution in sorted(grouped, key=lambda key: (key[0], key[1].distributions)):
+        bucket, record = _representative(grouped[(module, resolution)])
         used_names.update(resolution.distributions)
         finding = ImportFinding(
-            module, resolution.display_name, resolution.resolved_by, record.file, record.line
+            module,
+            resolution.display_name,
+            resolution.resolved_by,
+            record.file,
+            record.line,
+            record.kind if bucket == "optional" else bucket,
         )
         if declared_names.isdisjoint(resolution.distributions):
-            report.undeclared.append(finding)
+            if bucket == "hard":
+                report.undeclared.append(finding)
+            elif bucket == "optional":
+                report.optional.append(finding)
+            else:
+                report.undeclared_test.append(finding)
         if (
-            env is not None
+            bucket != "optional"
+            and env is not None
             and resolution.resolved_by != "env"
             and resolution.distributions[0] not in env.installed
         ):
