@@ -7,6 +7,7 @@ from pathlib import Path
 from ghostimports import __version__
 from ghostimports.analyze import Report, analyze
 from ghostimports.classify import third_party
+from ghostimports.declared import DeclaredDependencyError
 from ghostimports.scanner import ImportRecord, scan_dir
 
 
@@ -72,7 +73,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.path.is_dir():
             print(f"ghostimports: not a directory: {args.path}", file=sys.stderr)
             return 2
-        report = analyze(args.path)
+        try:
+            report = analyze(args.path)
+        except DeclaredDependencyError as error:
+            print(f"ghostimports: {error}", file=sys.stderr)
+            return 2
         for line in _format_report_lines(report):
             print(line)
         if report.has_findings and not args.exit_zero:

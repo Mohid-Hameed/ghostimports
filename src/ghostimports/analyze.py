@@ -40,6 +40,8 @@ def declared_dependencies(root: Path) -> list[DeclaredDep]:
     if pyproject.is_file():
         deps.extend(parse_pyproject(pyproject))
     for requirements in sorted(root.glob("requirements*.txt")):
+        if not requirements.is_file():
+            continue
         deps.extend(parse_requirements(requirements))
     return deps
 

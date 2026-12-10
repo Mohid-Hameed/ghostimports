@@ -17,6 +17,10 @@ _INLINE_COMMENT = re.compile(r"\s+#.*$")
 _SEPARATOR_RUN = re.compile(r"[-_.]+")
 
 
+class DeclaredDependencyError(ValueError):
+    """A dependency file cannot be read or does not have the expected shape."""
+
+
 @dataclass(frozen=True)
 class DeclaredDep:
     name: str
@@ -46,17 +50,45 @@ def _deps_from_requirements(
             yield DeclaredDep(name, group, source)
 
 
+def _requirement_list(value: object, description: str, path: Path) -> list[object]:
+    if not isinstance(value, list):
+        raise DeclaredDependencyError(
+            f"{path}: {description} must be an array, not {type(value).__name__}"
+        )
+    return value
+
+
+def _table(value: object, description: str, path: Path) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise DeclaredDependencyError(
+            f"{path}: {description} must be a table, not {type(value).__name__}"
+        )
+    return value
+
+
 def parse_pyproject(path: Path) -> list[DeclaredDep]:
     """Declared dependencies from [project] and [dependency-groups] of a pyproject.toml."""
-    with path.open("rb") as handle:
-        document = tomllib.load(handle)
+    try:
+        with path.open("rb") as handle:
+            document = tomllib.load(handle)
+    except tomllib.TOMLDecodeError as error:
+        raise DeclaredDependencyError(f"{path}: invalid TOML: {error}") from error
 
-    project = document.get("project", {})
-    deps = list(_deps_from_requirements(project.get("dependencies", []), "main", path))
-    for extra, requirements in project.get("optional-dependencies", {}).items():
-        deps.extend(_deps_from_requirements(requirements, f"optional:{extra}", path))
-    for requirements in document.get("dependency-groups", {}).values():
-        deps.extend(_deps_from_requirements(requirements, "dev", path))
+    project = _table(document.get("project", {}), "[project]", path)
+    dependencies = _requirement_list(
+        project.get("dependencies", []), "[project] dependencies", path
+    )
+    deps = list(_deps_from_requirements(dependencies, "main", path))
+    optional = _table(
+        project.get("optional-dependencies", {}), "[project] optional-dependencies", path
+    )
+    for extra, requirements in optional.items():
+        listed = _requirement_list(requirements, f"optional-dependencies.{extra}", path)
+        deps.extend(_deps_from_requirements(listed, f"optional:{extra}", path))
+    groups = _table(document.get("dependency-groups", {}), "[dependency-groups]", path)
+    for group_name, requirements in groups.items():
+        listed = _requirement_list(requirements, f"dependency-groups.{group_name}", path)
+        deps.extend(_deps_from_requirements(listed, "dev", path))
     return deps
 
 
@@ -79,8 +111,12 @@ def parse_requirements(path: Path) -> list[DeclaredDep]:
     Files whose name contains "dev" (requirements-dev.txt) are labelled dev, others main.
     """
     group = "dev" if "dev" in path.name.lower() else "main"
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise DeclaredDependencyError(f"{path}: not valid UTF-8 text: {error}") from error
     requirements = []
-    for line in _logical_lines(path.read_text(encoding="utf-8-sig")):
+    for line in _logical_lines(text):
         line = _INLINE_COMMENT.sub("", line).strip()
         if not line or line.startswith(("#", "-")):
             continue
