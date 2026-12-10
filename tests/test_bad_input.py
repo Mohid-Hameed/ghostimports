@@ -53,7 +53,7 @@ def test_unreadable_source_file_is_reported_and_skipped(tmp_path, capsys):
     finally:
         locked.chmod(0o644)
     captured = capsys.readouterr()
-    assert code in (0, 1, 2)
+    assert code == 0
     assert "requests" in captured.out
     assert "locked.py" in captured.err
 
