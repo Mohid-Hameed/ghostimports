@@ -55,8 +55,13 @@ def _format_report_lines(report: Report) -> list[str]:
 
     return (
         [f"undeclared: {describe(finding)}" for finding in report.undeclared]
+        + [f"undeclared (test): {describe(finding)}" for finding in report.undeclared_test]
         + [f"not installed: {describe(finding)}" for finding in report.not_installed]
         + [f"unused: {dependency.name}" for dependency in report.unused]
+        + [
+            f"optional: {finding.module} ({finding.kind})  {finding.file.as_posix()}:{finding.line}"
+            for finding in report.optional
+        ]
     )
 
 

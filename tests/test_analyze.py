@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from ghostimports.analyze import analyze
 from ghostimports.envmap import EnvInfo
 
@@ -136,3 +138,150 @@ def test_alias_fallback_installed_in_env_is_not_reported(tmp_path):
     make_repo(tmp_path, "import PIL\n", ["pillow"])
 
     assert analyze(tmp_path, env({}, {"pillow"})).not_installed == []
+
+
+GUARDED_UJSON = "try:\n    import ujson\nexcept ImportError:\n    import json\n"
+
+
+def test_guarded_undeclared_import_goes_to_optional_without_failing(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON, [])
+
+    report = analyze(tmp_path)
+
+    [finding] = report.optional
+    assert (finding.module, finding.kind, finding.line) == ("ujson", "guarded", 2)
+    assert report.undeclared == []
+    assert not report.has_findings
+
+
+def test_type_checking_import_is_optional(tmp_path):
+    source = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import requests\n"
+    make_repo(tmp_path, source, [])
+
+    report = analyze(tmp_path)
+
+    assert [(f.module, f.kind) for f in report.optional] == [("requests", "type_checking")]
+    assert not report.has_findings
+
+
+def test_declared_guarded_import_is_not_listed_as_optional(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON, ["ujson"])
+
+    report = analyze(tmp_path)
+
+    assert report.optional == []
+    assert report.unused == []
+
+
+def test_guarded_import_missing_from_env_is_not_reported_not_installed(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON, [])
+
+    report = analyze(tmp_path, env({}, set()))
+
+    assert report.not_installed == []
+    assert [f.module for f in report.optional] == ["ujson"]
+
+
+def test_module_imported_hard_and_guarded_counts_as_hard(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON, [])
+    write(tmp_path, "other.py", "import ujson\n")
+
+    report = analyze(tmp_path)
+
+    [finding] = report.undeclared
+    assert (finding.module, finding.file.name, finding.kind) == ("ujson", "other.py", "hard")
+    assert report.optional == []
+
+
+def test_hard_import_after_guarded_one_in_same_file_counts_as_hard(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON + "import ujson\n", [])
+
+    report = analyze(tmp_path)
+
+    assert [(f.module, f.line) for f in report.undeclared] == [("ujson", 5)]
+    assert report.optional == []
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "tests/test_a.py",
+        "test/helpers.py",
+        "pkg/tests/sub/util.py",
+        "test_app.py",
+        "app_test.py",
+        "pkg/conftest.py",
+    ],
+)
+def test_undeclared_import_in_test_file_is_reported_as_test(tmp_path, relative):
+    make_repo(tmp_path, "x = 1\n", [])
+    write(tmp_path, relative, "import pytest\n")
+
+    report = analyze(tmp_path)
+
+    assert [f.module for f in report.undeclared_test] == ["pytest"]
+    assert report.undeclared == []
+    assert report.has_findings
+
+
+@pytest.mark.parametrize("relative", ["contest.py", "testing.py", "latest/app.py", "tests.py"])
+def test_non_test_paths_are_not_treated_as_tests(tmp_path, relative):
+    make_repo(tmp_path, "x = 1\n", [])
+    write(tmp_path, relative, "import pytest\n")
+
+    report = analyze(tmp_path)
+
+    assert [f.module for f in report.undeclared] == ["pytest"]
+    assert report.undeclared_test == []
+
+
+def test_test_import_declared_in_dev_requirements_passes(tmp_path):
+    make_repo(tmp_path, "x = 1\n", [])
+    write(tmp_path, "requirements-dev.txt", "pytest>=8\n")
+    write(tmp_path, "tests/test_a.py", "import pytest\n")
+
+    report = analyze(tmp_path)
+
+    assert not report.has_findings
+
+
+def test_test_import_declared_in_main_or_optional_group_passes(tmp_path):
+    write(
+        tmp_path,
+        "pyproject.toml",
+        "[project]\nname = 'demo'\ndependencies = ['requests']\n"
+        "[project.optional-dependencies]\nextra = ['pytest']\n",
+    )
+    write(tmp_path, "tests/test_a.py", "import pytest\nimport requests\n")
+
+    report = analyze(tmp_path)
+
+    assert report.undeclared_test == []
+    assert [u.name for u in report.unused] == []
+
+
+def test_import_in_both_test_and_source_files_is_judged_by_source(tmp_path):
+    make_repo(tmp_path, GUARDED_UJSON, [])
+    write(tmp_path, "tests/test_a.py", "import ujson\n")
+
+    report = analyze(tmp_path)
+
+    assert [f.module for f in report.optional] == ["ujson"]
+    assert report.undeclared_test == []
+
+
+def test_guarded_import_in_test_file_is_a_test_import(tmp_path):
+    make_repo(tmp_path, "x = 1\n", [])
+    write(tmp_path, "tests/test_a.py", GUARDED_UJSON)
+
+    report = analyze(tmp_path)
+
+    assert [f.module for f in report.undeclared_test] == ["ujson"]
+    assert report.optional == []
+
+
+def test_test_only_import_counts_as_using_main_dependency(tmp_path):
+    make_repo(tmp_path, "x = 1\n", ["pytest"])
+    write(tmp_path, "tests/test_a.py", "import pytest\n")
+
+    assert analyze(tmp_path).unused == []

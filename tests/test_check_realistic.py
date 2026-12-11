@@ -29,6 +29,7 @@ def test_sample_full_output_is_exactly_yaml_and_pil():
         "undeclared: PIL (pillow, via alias)  src/agentpr/loader.py:5",
         "undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4",
         "unused: click",
+        "optional: ujson (guarded)  src/agentpr/fast.py:2",
     ]
 
 
