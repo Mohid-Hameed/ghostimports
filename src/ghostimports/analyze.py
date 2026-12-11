@@ -81,15 +81,6 @@ def _resolve(record: ImportRecord, env: EnvInfo | None) -> _Resolution:
     return _Resolution((normalize_name(alias_distribution),), alias_source, alias_distribution)
 
 
-def _is_test_file(file: Path) -> bool:
-    return (
-        bool({"tests", "test"}.intersection(file.parts[:-1]))
-        or file.name == "conftest.py"
-        or file.name.startswith("test_")
-        or file.stem.endswith("_test")
-    )
-
-
 def _records_per_import(
     records: list[ImportRecord], env: EnvInfo | None
 ) -> dict[tuple[str, _Resolution], list[ImportRecord]]:
@@ -102,7 +93,7 @@ def _records_per_import(
 
 def _representative(records: list[ImportRecord]) -> tuple[str, ImportRecord]:
     """Pick the bucket and record for one import: hard beats optional beats test-only."""
-    production = [record for record in records if not _is_test_file(record.file)]
+    production = [record for record in records if record.kind != "test"]
     for record in production:
         if record.kind == "hard":
             return "hard", record

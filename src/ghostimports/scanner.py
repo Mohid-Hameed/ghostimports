@@ -6,7 +6,7 @@ import ast
 import os
 import sys
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 IGNORED_DIR_NAMES = frozenset({".venv", "venv", "build", "dist", "node_modules", "__pycache__"})
@@ -20,8 +20,19 @@ class ImportRecord:
     # Full dotted name, needed to tell apart distributions sharing a namespace package
     # such as "google". Excluded from equality so records compare by module, file and line.
     dotted_name: str = field(default="", compare=False)
-    # "hard", "guarded" (try body whose handlers catch ImportError) or "type_checking".
+    # "hard", "guarded" (try body whose handlers catch ImportError), "type_checking",
+    # or "test" (any import in a test file, which takes precedence over the others).
     kind: str = "hard"
+
+
+def is_test_file(file: Path) -> bool:
+    """Whether a path relative to the scanned root names a test file."""
+    return (
+        bool({"tests", "test"}.intersection(file.parts[:-1]))
+        or file.name == "conftest.py"
+        or file.name.startswith("test_")
+        or file.stem.endswith("_test")
+    )
 
 
 def _is_ignored_dir(name: str) -> bool:
@@ -155,4 +166,6 @@ def scan_dir(path: Path) -> Iterator[ImportRecord]:
             print(f"ghostimports: skipping {relative_file}: {error}", file=sys.stderr)
             continue
         records = sorted(_imports_in_tree(tree, relative_file), key=lambda r: r.line)
+        if is_test_file(relative_file):
+            records = [replace(record, kind="test") for record in records]
         yield from records
