@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ghostimports import __version__
-from ghostimports.analyze import ImportFinding, Report, analyze
+from ghostimports.analyze import analyze
 from ghostimports.classify import third_party
 from ghostimports.declared import DeclaredDependencyError
 from ghostimports.envmap import EnvInfo, find_python, load_env
+from ghostimports.render import render_text
 from ghostimports.scanner import ImportRecord, scan_dir
 
 
@@ -44,25 +45,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip reading the environment and use only the alias table",
     )
     return parser
-
-
-def _format_report_lines(report: Report) -> list[str]:
-    def describe(finding: ImportFinding) -> str:
-        return (
-            f"{finding.module} ({finding.distribution}, via {finding.resolved_by})"
-            f"  {finding.file.as_posix()}:{finding.line}"
-        )
-
-    return (
-        [f"undeclared: {describe(finding)}" for finding in report.undeclared]
-        + [f"undeclared (test): {describe(finding)}" for finding in report.undeclared_test]
-        + [f"not installed: {describe(finding)}" for finding in report.not_installed]
-        + [f"unused: {dependency.name}" for dependency in report.unused]
-        + [
-            f"optional: {finding.module} ({finding.kind})  {finding.file.as_posix()}:{finding.line}"
-            for finding in report.optional
-        ]
-    )
 
 
 def _format_import_lines(records: Sequence[ImportRecord]) -> list[str]:
@@ -106,8 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except DeclaredDependencyError as error:
             print(f"ghostimports: {error}", file=sys.stderr)
             return 2
-        for line in _format_report_lines(report):
-            print(line)
+        print(render_text(report), end="")
         if report.has_findings and not args.exit_zero:
             return 1
     return 0
