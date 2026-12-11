@@ -70,6 +70,7 @@ def test_venv_interpreter_drives_full_output(tmp_path):
         "undeclared: PIL (pillow, via alias)  src/demo/app.py:4",
         "undeclared: yaml (pyyaml, via env)  src/demo/app.py:3",
         "unused: click",
+        "optional: ujson (guarded)  src/demo/app.py:6",
     ]
 
 

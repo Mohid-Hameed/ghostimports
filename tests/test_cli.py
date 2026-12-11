@@ -19,7 +19,9 @@ def test_imports_lists_third_party_modules_of_sample(capsys):
     assert main(["imports", str(SAMPLE)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "PIL  src/agentpr/loader.py:5  (1 use)",
-        "requests  src/agentpr/fast.py:1  (2 uses)",
+        "pytest  tests/test_loader.py:1  (1 use)",
+        "requests  src/agentpr/fast.py:6  (2 uses)",
+        "ujson  src/agentpr/fast.py:2  (1 use)",
         "yaml  src/agentpr/loader.py:4  (1 use)",
     ]
 
@@ -35,6 +37,7 @@ def test_check_reports_undeclared_sample_imports(capsys):
         "undeclared: PIL (pillow, via alias)  src/agentpr/loader.py:5",
         "undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4",
         "unused: click",
+        "optional: ujson (guarded)  src/agentpr/fast.py:2",
     ]
 
 
@@ -76,7 +79,7 @@ def test_check_with_python_flag_reports_unused_and_not_installed(tmp_path, capsy
     interpreter = fake_python(tmp_path, ["click", "pyyaml", "pillow"])
     assert main(["check", str(SAMPLE), "--python", str(interpreter), "--exit-zero"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "not installed: requests (requests, via name)  src/agentpr/fast.py:1" in lines
+    assert "not installed: requests (requests, via name)  src/agentpr/fast.py:6" in lines
     assert "unused: click" in lines
     assert not any(line.startswith("not installed: yaml") for line in lines)
 
@@ -109,3 +112,18 @@ def test_repo_venv_interpreter_is_used_by_default(tmp_path, capsys):
     fake_python(venv_bin, []).rename(venv_bin / "python")
     assert main(["check", str(tmp_path)]) == 1
     assert "not installed: requests" in capsys.readouterr().out
+
+
+def test_check_prints_undeclared_test_import_without_failing_on_optional(tmp_path, capsys):
+    (tmp_path / "app.py").write_text("try:\n    import ujson\nexcept ImportError:\n    pass\n")
+    assert main(["check", "--no-env", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "optional: ujson (guarded)  app.py:2",
+    ]
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_app.py").write_text("import pytest\n")
+    assert main(["check", "--no-env", str(tmp_path)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "undeclared (test): pytest (pytest, via name)  tests/test_app.py:1",
+        "optional: ujson (guarded)  app.py:2",
+    ]
