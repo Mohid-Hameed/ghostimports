@@ -89,6 +89,8 @@ def test_try_import_error_body_is_guarded_but_handler_fallback_is_hard(tmp_path)
         "except (ValueError, (OSError, ModuleNotFoundError)):",
         "except builtins.ImportError:",
         "except:",
+        "except Exception:",
+        "except BaseException:",
     ],
 )
 def test_handlers_that_catch_import_errors_guard_the_body(tmp_path, handler):
@@ -97,9 +99,7 @@ def test_handlers_that_catch_import_errors_guard_the_body(tmp_path, handler):
     assert kinds(tmp_path, source) == {"ujson": "guarded"}
 
 
-@pytest.mark.parametrize(
-    "handler", ["except ValueError:", "except Exception:", "except (OSError, KeyError):"]
-)
+@pytest.mark.parametrize("handler", ["except ValueError:", "except (OSError, KeyError):"])
 def test_handlers_for_other_errors_do_not_guard(tmp_path, handler):
     source = f"try:\n    import ujson\n{handler}\n    pass\n"
 

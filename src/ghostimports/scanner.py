@@ -48,7 +48,9 @@ def _python_files(root: Path) -> Iterator[Path]:
                 yield Path(dirpath) / filename
 
 
-_IMPORT_ERROR_NAMES = frozenset({"ImportError", "ModuleNotFoundError"})
+_IMPORT_ERROR_NAMES = frozenset(
+    {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
+)
 
 
 def _exception_names(expression: ast.expr | None) -> Iterator[str]:

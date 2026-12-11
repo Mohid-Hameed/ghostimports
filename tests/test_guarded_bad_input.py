@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -72,6 +73,7 @@ def test_python_and_no_env_conflict_is_usage_error_even_with_only_guarded_import
     assert "not allowed with" in capsys.readouterr().err
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read files with mode 0")
 def test_unreadable_test_file_is_skipped_with_message(tmp_path, capsys):
     write(tmp_path, "tests/test_a.py", "import pytest\n")
     (tmp_path / "tests" / "test_a.py").chmod(0)
@@ -81,7 +83,9 @@ def test_unreadable_test_file_is_skipped_with_message(tmp_path, capsys):
         (tmp_path / "tests" / "test_a.py").chmod(0o644)
     assert "Traceback" not in err
     assert code == 0
-    assert "tests/test_a.py" in err or "pytest" in out
+    assert "skipping" in err
+    assert "test_a.py" in err
+    assert out == ""
 
 
 def test_test_import_with_only_unparsable_requirements_is_usage_error(tmp_path, capsys):
