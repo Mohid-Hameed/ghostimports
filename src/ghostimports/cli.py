@@ -7,6 +7,7 @@ from pathlib import Path
 from ghostimports import __version__
 from ghostimports.analyze import analyze
 from ghostimports.classify import third_party
+from ghostimports.config import ConfigError
 from ghostimports.declared import DeclaredDependencyError
 from ghostimports.envmap import EnvInfo, find_python, load_env
 from ghostimports.render import render_json, render_sarif, render_text
@@ -99,7 +100,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             env = load_env(python)
         try:
             report = analyze(args.path, env)
-        except DeclaredDependencyError as error:
+        except (ConfigError, DeclaredDependencyError) as error:
             print(f"ghostimports: {error}", file=sys.stderr)
             return 2
         if args.format == "json":

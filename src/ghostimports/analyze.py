@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ghostimports.aliases import resolve_by_alias
 from ghostimports.classify import third_party
+from ghostimports.config import Config, load_config
 from ghostimports.declared import (
     DeclaredDep,
     normalize_name,
@@ -42,6 +43,8 @@ class Report:
     undeclared_test: list[ImportFinding] = field(default_factory=list)
     # Undeclared guarded or TYPE_CHECKING imports; informational, never fail the gate.
     optional: list[ImportFinding] = field(default_factory=list)
+    # Findings dropped because of ignore_modules or ignore_unused.
+    ignored: int = 0
 
     @property
     def has_findings(self) -> bool:
@@ -68,8 +71,12 @@ class _Resolution:
     display_name: str
 
 
-def _resolve(record: ImportRecord, env: EnvInfo | None) -> _Resolution:
-    """Resolve through the environment first, then the alias table, then the module name."""
+def _resolve(record: ImportRecord, env: EnvInfo | None, mapping: dict[str, str]) -> _Resolution:
+    """Resolve through config, then the environment, then the alias table, then the module."""
+    if record.module in mapping:
+        return _Resolution(
+            (normalize_name(mapping[record.module]),), "config", mapping[record.module]
+        )
     alias_distribution, alias_source = resolve_by_alias(record.dotted_name or record.module)
     if env is not None and record.module in env.import_map:
         candidates = env.import_map[record.module]
@@ -82,12 +89,12 @@ def _resolve(record: ImportRecord, env: EnvInfo | None) -> _Resolution:
 
 
 def _records_per_import(
-    records: list[ImportRecord], env: EnvInfo | None
+    records: list[ImportRecord], env: EnvInfo | None, mapping: dict[str, str]
 ) -> dict[tuple[str, _Resolution], list[ImportRecord]]:
     """Key by module and resolution: "google" may mean protobuf or something else."""
     grouped: dict[tuple[str, _Resolution], list[ImportRecord]] = {}
     for record in records:
-        grouped.setdefault((record.module, _resolve(record, env)), []).append(record)
+        grouped.setdefault((record.module, _resolve(record, env, mapping)), []).append(record)
     return grouped
 
 
@@ -102,16 +109,23 @@ def _representative(records: list[ImportRecord]) -> tuple[str, ImportRecord]:
     return "test", records[0]
 
 
-def analyze(root: Path, env: EnvInfo | None = None) -> Report:
-    """Compare imports with declarations; env is None to rely on the alias table alone."""
+def analyze(root: Path, env: EnvInfo | None = None, config: Config | None = None) -> Report:
+    """Compare imports with declarations; env is None to rely on the alias table alone.
+
+    The config defaults to the [tool.ghostimports] table of the repo's pyproject.toml.
+    """
+    config = load_config(root) if config is None else config
     declared = declared_dependencies(root)
     declared_names = {dep.name for dep in declared}
-    grouped = _records_per_import(list(third_party(scan_dir(root), root)), env)
+    ignore_unused = {normalize_name(name) for name in config.ignore_unused}
+    records = third_party(scan_dir(root, config.exclude), root)
+    grouped = _records_per_import(list(records), env, config.mapping)
     report = Report()
     used_names: set[str] = set()
     for module, resolution in sorted(grouped, key=lambda key: (key[0], key[1].distributions)):
         bucket, record = _representative(grouped[(module, resolution)])
         used_names.update(resolution.distributions)
+        suppressed = module in config.ignore_modules
         finding = ImportFinding(
             module,
             resolution.display_name,
@@ -121,7 +135,9 @@ def analyze(root: Path, env: EnvInfo | None = None) -> Report:
             record.kind if bucket == "optional" else bucket,
         )
         if declared_names.isdisjoint(resolution.distributions):
-            if bucket == "hard":
+            if suppressed:
+                report.ignored += 1
+            elif bucket == "hard":
                 report.undeclared.append(finding)
             elif bucket == "optional":
                 report.optional.append(finding)
@@ -133,11 +149,17 @@ def analyze(root: Path, env: EnvInfo | None = None) -> Report:
             and resolution.resolved_by != "env"
             and resolution.distributions[0] not in env.installed
         ):
-            report.not_installed.append(finding)
+            if suppressed:
+                report.ignored += 1
+            else:
+                report.not_installed.append(finding)
     reported_unused: set[str] = set()
     for dep in declared:
         if dep.group == "main" and dep.name not in used_names and dep.name not in reported_unused:
             reported_unused.add(dep.name)
-            report.unused.append(UnusedDependency(dep.name, dep.source))
+            if dep.name in ignore_unused:
+                report.ignored += 1
+            else:
+                report.unused.append(UnusedDependency(dep.name, dep.source))
     report.unused.sort(key=lambda unused: unused.name)
     return report

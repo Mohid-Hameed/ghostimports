@@ -5,8 +5,9 @@ from __future__ import annotations
 import ast
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 IGNORED_DIR_NAMES = frozenset({".venv", "venv", "build", "dist", "node_modules", "__pycache__"})
@@ -154,14 +155,23 @@ def _imports_in_tree(tree: ast.AST, file: Path) -> Iterator[ImportRecord]:
     yield from collector.records
 
 
-def scan_dir(path: Path) -> Iterator[ImportRecord]:
+def _is_excluded(relative_file: Path, exclude: Sequence[str]) -> bool:
+    # fnmatch's "*" also crosses "/", so "scripts/**" and "scripts/*" both cover subdirectories.
+    posix_path = relative_file.as_posix()
+    return any(fnmatchcase(posix_path, pattern) for pattern in exclude)
+
+
+def scan_dir(path: Path, exclude: Sequence[str] = ()) -> Iterator[ImportRecord]:
     """Yield an ImportRecord per absolute import statement name, with files relative to `path`.
 
-    Files that cannot be parsed are reported on stderr and skipped.
+    Files matching an `exclude` glob (relative, "/"-separated) are skipped. Files that
+    cannot be parsed are reported on stderr and skipped.
     """
     root = Path(path)
     for source_file in _python_files(root):
         relative_file = source_file.relative_to(root)
+        if _is_excluded(relative_file, exclude):
+            continue
         try:
             tree = ast.parse(source_file.read_bytes(), filename=str(relative_file))
         except (OSError, SyntaxError, ValueError) as error:
