@@ -1,9 +1,9 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+from conftest import write
 
 
 def run_cli(*args, cwd):
@@ -14,12 +14,6 @@ def run_cli(*args, cwd):
         text=True,
         cwd=cwd,
     )
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
 
 
 @pytest.fixture

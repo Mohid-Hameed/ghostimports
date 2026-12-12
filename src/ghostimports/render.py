@@ -46,13 +46,7 @@ class _Finding:
     message: str
 
 
-def _relative(path: Path, root: Path) -> Path:
-    return path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
-
-
-def _relative_source(path: Path, root: Path) -> Path:
-    # Dependency files are joined onto the root as given, so a relative root
-    # leaves its own prefix on them.
+def _strip_root(path: Path, root: Path) -> Path:
     return path.relative_to(root) if path.is_relative_to(root) else path
 
 
@@ -68,35 +62,44 @@ def _import_message(bucket: str, finding: ImportFinding) -> str:
 
 
 def _findings(report: Report, root: Path) -> list[_Finding]:
+    import_buckets = {
+        "undeclared": report.undeclared,
+        "undeclared_test": report.undeclared_test,
+        "not_installed": report.not_installed,
+    }
     found: list[_Finding] = []
-    for bucket in BUCKETS:
-        if bucket == "unused":
-            found.extend(
-                _Finding(
-                    bucket,
-                    None,
-                    dependency.name,
-                    "declared",
-                    _relative_source(dependency.source, root),
-                    1,
-                    f"{dependency.name} is declared but never imported",
-                )
-                for dependency in report.unused
-            )
-            continue
-        found.extend(
-            _Finding(
-                bucket,
-                finding.module,
-                finding.distribution,
-                finding.resolved_by,
-                _relative(finding.file, root),
-                finding.line,
-                _import_message(bucket, finding),
-            )
-            for finding in getattr(report, bucket)
+    for bucket, import_findings in import_buckets.items():
+        found.extend(_import_finding(bucket, finding, root) for finding in import_findings)
+    found.extend(
+        _Finding(
+            "unused",
+            None,
+            dependency.name,
+            "declared",
+            # Dependency files are joined onto the root as given, so a relative
+            # root leaves its own prefix on them.
+            _strip_root(dependency.source, root),
+            1,
+            f"{dependency.name} is declared but never imported",
         )
+        for dependency in report.unused
+    )
+    found.extend(_import_finding("optional", finding, root) for finding in report.optional)
     return found
+
+
+def _import_finding(bucket: str, finding: ImportFinding, root: Path) -> _Finding:
+    # The scanner reports files relative to the root; only absolute paths need stripping.
+    file = _strip_root(finding.file, root) if finding.file.is_absolute() else finding.file
+    return _Finding(
+        bucket,
+        finding.module,
+        finding.distribution,
+        finding.resolved_by,
+        file,
+        finding.line,
+        _import_message(bucket, finding),
+    )
 
 
 def render_text(report: Report) -> str:
@@ -124,7 +127,7 @@ def render_json(report: Report, root: Path, python: Path | None) -> str:
     summary = {bucket: sum(1 for f in findings if f.bucket == bucket) for bucket in BUCKETS}
     document = {
         "version": 1,
-        "root": root.as_posix(),
+        "root": root.resolve().as_posix(),
         "python": python.as_posix() if python is not None else None,
         "findings": [
             {
