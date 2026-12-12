@@ -40,13 +40,19 @@ def _is_ignored_dir(name: str) -> bool:
     return name in IGNORED_DIR_NAMES or name.startswith(".")
 
 
-def _python_files(root: Path) -> Iterator[Path]:
+def _python_files(root: Path, exclude: Sequence[str] = ()) -> Iterator[Path]:
     for dirpath, dirnames, filenames in os.walk(root):
-        # Editing dirnames in place stops os.walk from descending into ignored dirs.
-        dirnames[:] = sorted(name for name in dirnames if not _is_ignored_dir(name))
+        directory = Path(dirpath)
+        # Editing dirnames in place stops os.walk from descending into pruned dirs.
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if not _is_ignored_dir(name)
+            and not _is_excluded_dir((directory / name).relative_to(root), exclude)
+        )
         for filename in sorted(filenames):
             if filename.endswith(".py"):
-                yield Path(dirpath) / filename
+                yield directory / filename
 
 
 _IMPORT_ERROR_NAMES = frozenset(
@@ -155,10 +161,14 @@ def _imports_in_tree(tree: ast.AST, file: Path) -> Iterator[ImportRecord]:
     yield from collector.records
 
 
-def _is_excluded(relative_file: Path, exclude: Sequence[str]) -> bool:
+def _is_excluded(posix_path: str, exclude: Sequence[str]) -> bool:
     # fnmatch's "*" also crosses "/", so "scripts/**" and "scripts/*" both cover subdirectories.
-    posix_path = relative_file.as_posix()
     return any(fnmatchcase(posix_path, pattern) for pattern in exclude)
+
+
+def _is_excluded_dir(relative_dir: Path, exclude: Sequence[str]) -> bool:
+    # The trailing "/" lets "scripts/**" match the directory itself, so its tree is never walked.
+    return _is_excluded(relative_dir.as_posix() + "/", exclude)
 
 
 def scan_dir(path: Path, exclude: Sequence[str] = ()) -> Iterator[ImportRecord]:
@@ -168,9 +178,9 @@ def scan_dir(path: Path, exclude: Sequence[str] = ()) -> Iterator[ImportRecord]:
     cannot be parsed are reported on stderr and skipped.
     """
     root = Path(path)
-    for source_file in _python_files(root):
+    for source_file in _python_files(root, exclude):
         relative_file = source_file.relative_to(root)
-        if _is_excluded(relative_file, exclude):
+        if _is_excluded(relative_file.as_posix(), exclude):
             continue
         try:
             tree = ast.parse(source_file.read_bytes(), filename=str(relative_file))

@@ -83,3 +83,21 @@ def test_directory_named_pyproject_is_a_config_error(tmp_path):
     (tmp_path / "pyproject.toml").mkdir()
     with pytest.raises(ConfigError, match="cannot be read"):
         load_config(tmp_path)
+
+
+def test_empty_config_table_gives_defaults_without_warning(tmp_path, capsys):
+    write(tmp_path, "pyproject.toml", "[tool.ghostimports]\n")
+
+    assert load_config(tmp_path) == Config()
+    assert capsys.readouterr().err == ""
+
+
+def test_each_unknown_key_gets_its_own_warning(tmp_path, capsys):
+    write(tmp_path, "pyproject.toml", "[tool.ghostimports]\nzeta = 1\nalpha = 2\nexclude = []\n")
+
+    load_config(tmp_path)
+
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 2
+    assert "'alpha'" in lines[0]
+    assert "'zeta'" in lines[1]

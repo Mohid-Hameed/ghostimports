@@ -108,10 +108,23 @@ def _representative(records: list[ImportRecord]) -> tuple[str, ImportRecord]:
     return "test", records[0]
 
 
+def _file_or_suppress(
+    findings: list[ImportFinding],
+    finding: ImportFinding,
+    suppressed: bool,
+    ignored_modules: set[str],
+) -> None:
+    if suppressed:
+        ignored_modules.add(finding.module)
+    else:
+        findings.append(finding)
+
+
 def analyze(root: Path, env: EnvInfo | None = None, config: Config | None = None) -> Report:
     """Compare imports with declarations; env is None to rely on the alias table alone.
 
     The config defaults to the [tool.ghostimports] table of the repo's pyproject.toml.
+    Report.ignored counts distinct suppressed modules plus suppressed unused dependencies.
     """
     config = load_config(root) if config is None else config
     declared = declared_dependencies(root)
@@ -121,6 +134,8 @@ def analyze(root: Path, env: EnvInfo | None = None, config: Config | None = None
     grouped = _records_per_import(list(records), env, config.mapping)
     report = Report()
     used_names: set[str] = set()
+    ignored_modules: set[str] = set()
+    ignored_unused: set[str] = set()
     for module, resolution in sorted(grouped, key=lambda key: (key[0], key[1].distributions)):
         bucket, record = _representative(grouped[(module, resolution)])
         used_names.update(resolution.distributions)
@@ -134,31 +149,27 @@ def analyze(root: Path, env: EnvInfo | None = None, config: Config | None = None
             record.kind if bucket == "optional" else bucket,
         )
         if declared_names.isdisjoint(resolution.distributions):
-            if suppressed:
-                report.ignored += 1
-            elif bucket == "hard":
-                report.undeclared.append(finding)
-            elif bucket == "optional":
-                report.optional.append(finding)
-            else:
-                report.undeclared_test.append(finding)
+            undeclared_bucket = {
+                "hard": report.undeclared,
+                "optional": report.optional,
+                "test": report.undeclared_test,
+            }[bucket]
+            _file_or_suppress(undeclared_bucket, finding, suppressed, ignored_modules)
         if (
             bucket != "optional"
             and env is not None
             and resolution.resolved_by != "env"
             and resolution.distributions[0] not in env.installed
         ):
-            if suppressed:
-                report.ignored += 1
-            else:
-                report.not_installed.append(finding)
+            _file_or_suppress(report.not_installed, finding, suppressed, ignored_modules)
     reported_unused: set[str] = set()
     for dep in declared:
         if dep.group == "main" and dep.name not in used_names and dep.name not in reported_unused:
             reported_unused.add(dep.name)
             if dep.name in ignore_unused:
-                report.ignored += 1
+                ignored_unused.add(dep.name)
             else:
                 report.unused.append(UnusedDependency(dep.name, dep.source))
     report.unused.sort(key=lambda unused: unused.name)
+    report.ignored = len(ignored_modules) + len(ignored_unused)
     return report

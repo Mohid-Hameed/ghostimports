@@ -52,7 +52,9 @@ mapping = { mymod = "my-dist" }     # extra import -> distribution entries, chec
 exclude = ["scripts/**"]            # glob paths the scanner skips
 ```
 
-Unknown keys produce a warning on stderr. `--ignore MODULE` (repeatable) adds to `ignore_modules`. When anything was suppressed, the text report ends with `ignored: N`, the number of suppressed findings.
+Unknown keys produce a warning on stderr. `--ignore MODULE` (repeatable) adds to `ignore_modules`. When anything was suppressed, the text report ends with `ignored: N`: the number of distinct modules dropped by `ignore_modules`, plus the number of dependencies hidden by `ignore_unused`.
+
+`exclude` patterns use shell-style globs (`fnmatch`) matched against the path relative to the checked directory, written with `/` separators. `*` also matches `/`, so `scripts/*` and `scripts/**` both cover everything below `scripts`. Patterns are anchored at the start: `scripts/**` matches only the top-level `scripts` directory, while `*/scripts/**` matches only nested ones, and `*.py` matches every Python file because `*` crosses directories. A directory that matches is not walked at all.
 
 ### Output formats
 

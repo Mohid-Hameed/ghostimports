@@ -3,6 +3,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conftest import write
+
+from ghostimports.analyze import analyze
+from ghostimports.config import Config
+from ghostimports.envmap import EnvInfo
+from ghostimports.scanner import scan_dir
+
 PYPROJECT_HEAD = "[project]\nname='demo'\nversion='1'\n"
 
 
@@ -13,12 +20,6 @@ def run_cli(*args):
         check=False,
         text=True,
     )
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
 
 
 def fake_python(directory: Path, installed: list[str]) -> Path:
@@ -137,3 +138,102 @@ def test_exclude_applies_to_the_imports_command(tmp_path):
 
     assert "secretmod" not in completed.stdout
     assert "yaml" in completed.stdout
+
+
+def test_ignore_flag_without_a_value_is_a_usage_error(tmp_path):
+    write(tmp_path, "app.py", "import yaml\n")
+
+    completed = run_cli("check", "--no-env", str(tmp_path), "--ignore")
+
+    assert completed.returncode == 2
+    assert "--ignore" in completed.stderr
+
+
+def test_config_error_is_reported_before_the_interpreter_is_probed(tmp_path):
+    write(tmp_path, "pyproject.toml", "[tool.ghostimports]\nexclude = 3\n")
+    marker = tmp_path / "probed"
+    probe = tmp_path / "probe"
+    probe.write_text(f"#!{sys.executable}\nopen({str(marker)!r}, 'w')\n")
+    probe.chmod(0o755)
+
+    completed = run_cli("check", str(tmp_path), "--python", str(probe))
+
+    assert completed.returncode == 2
+    assert not marker.exists()
+
+
+def test_module_imported_many_times_counts_as_one_ignored_import(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=[]\n")
+    write(tmp_path, "app.py", "import PIL\nimport PIL.Image\n")
+    write(tmp_path, "other.py", "from PIL import Image\n")
+
+    report = analyze(tmp_path, None, Config(ignore_modules=frozenset(["PIL"])))
+
+    assert report.undeclared == []
+    assert report.ignored == 1
+
+
+def test_module_suppressed_as_undeclared_and_not_installed_counts_once(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=[]\n")
+    write(tmp_path, "app.py", "import PIL\n")
+    env = EnvInfo(import_map={}, installed=frozenset())
+
+    report = analyze(tmp_path, env, Config(ignore_modules=frozenset(["PIL"])))
+
+    assert report.undeclared == []
+    assert report.not_installed == []
+    assert report.ignored == 1
+
+
+def test_ignore_unused_matches_unnormalized_spelling(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=['Foo.Bar_baz>=1']\n")
+
+    report = analyze(tmp_path, None, Config(ignore_unused=frozenset(["FOO_bar-BAZ"])))
+
+    assert report.unused == []
+    assert report.ignored == 1
+
+
+def test_ignore_unused_dependency_declared_in_two_files_counts_once(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=['gunicorn']\n")
+    write(tmp_path, "requirements.txt", "gunicorn\n")
+
+    report = analyze(tmp_path, None, Config(ignore_unused=frozenset(["gunicorn"])))
+
+    assert report.ignored == 1
+
+
+def test_unicode_module_name_in_mapping_resolves_to_declared_dependency(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=['my-dist']\n")
+    write(tmp_path, "app.py", "import módulo\n")
+
+    report = analyze(tmp_path, None, Config(mapping={"módulo": "my-dist"}))
+
+    assert report.undeclared == []
+    assert report.unused == []
+
+
+def test_exclude_pattern_with_spaces_in_directory_name(tmp_path):
+    write(tmp_path, "my scripts/run.py", "import yaml\n")
+    write(tmp_path, "keep.py", "import json\n")
+
+    assert {record.module for record in scan_dir(tmp_path, ["my scripts/**"])} == {"json"}
+
+
+def test_exclude_prunes_directory_without_reading_its_files(tmp_path, capsys):
+    write(tmp_path, "scripts/broken.py", "def (:\n")
+    write(tmp_path, "keep.py", "import json\n")
+
+    assert {record.module for record in scan_dir(tmp_path, ["scripts/**"])} == {"json"}
+    assert capsys.readouterr().err == ""
+
+
+def test_empty_config_leaves_not_installed_finding_and_zero_ignored(tmp_path):
+    write(tmp_path, "pyproject.toml", "[project]\nname='d'\ndependencies=['other']\n")
+    write(tmp_path, "app.py", "import other\n")
+    env = EnvInfo(import_map={}, installed=frozenset())
+
+    report = analyze(tmp_path, env, Config())
+
+    assert [finding.module for finding in report.not_installed] == ["other"]
+    assert report.ignored == 0
