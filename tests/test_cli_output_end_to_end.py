@@ -1,19 +1,7 @@
 import json
-import subprocess
-import sys
 
 import pytest
-from conftest import write
-
-
-def run_cli(*args, cwd):
-    return subprocess.run(
-        [sys.executable, "-m", "ghostimports", *args],
-        capture_output=True,
-        check=False,
-        text=True,
-        cwd=cwd,
-    )
+from conftest import run_cli, write
 
 
 @pytest.fixture

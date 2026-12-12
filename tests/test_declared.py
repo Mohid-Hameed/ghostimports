@@ -75,6 +75,22 @@ def test_requirements_dev_file_is_labelled_dev(tmp_path):
     assert parse_requirements(path) == [DeclaredDep("pytest", "dev", path)]
 
 
+@pytest.mark.parametrize(
+    ("name", "group"),
+    [
+        ("requirements.txt", "main"),
+        ("requirements-test.txt", "requirements:test"),
+        ("requirements_ci.txt", "requirements:ci"),
+        ("requirements-lint.txt", "requirements:lint"),
+    ],
+)
+def test_requirements_file_suffix_names_its_group(tmp_path, name, group):
+    path = tmp_path / name
+    path.write_text("ruff\n")
+
+    assert parse_requirements(path) == [DeclaredDep("ruff", group, path)]
+
+
 def test_parse_pyproject_reads_main_optional_and_dependency_groups(tmp_path):
     path = tmp_path / "pyproject.toml"
     path.write_text(

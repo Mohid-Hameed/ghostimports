@@ -1,13 +1,7 @@
-from pathlib import Path
+from conftest import write
 
 from ghostimports.cli import main
 from ghostimports.scanner import scan_dir
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(text.encode("utf-8"))
 
 
 def test_empty_directory_prints_nothing_and_exits_zero(tmp_path, capsys):

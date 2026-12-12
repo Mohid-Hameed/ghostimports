@@ -73,8 +73,10 @@ class _Resolution:
 
 def _resolve(record: ImportRecord, env: EnvInfo | None, mapping: dict[str, str]) -> _Resolution:
     """Resolve through config, then the environment, then the alias table, then the module."""
-    for key in (record.dotted_name, record.module):
-        if key and key in mapping:
+    parts = (record.dotted_name or record.module).split(".")
+    for length in range(len(parts), 0, -1):
+        key = ".".join(parts[:length])
+        if key in mapping:
             return _Resolution((normalize_name(mapping[key]),), "config", mapping[key])
     alias_distribution, alias_source = resolve_by_alias(record.dotted_name or record.module)
     if env is not None and record.module in env.import_map:

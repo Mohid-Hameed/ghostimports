@@ -1,14 +1,9 @@
 from pathlib import Path
 
 import pytest
+from conftest import write
 
 from ghostimports.scanner import ImportRecord, scan_dir
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text)
 
 
 def test_records_top_level_module_for_both_import_forms(tmp_path):

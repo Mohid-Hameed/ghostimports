@@ -1,23 +1,8 @@
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-
-def run_cli(*args, cwd=None):
-    return subprocess.run(
-        [sys.executable, "-m", "ghostimports", *args],
-        capture_output=True,
-        check=False,
-        text=True,
-        cwd=cwd,
-    )
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+from conftest import run_cli, write
 
 
 def fake_python(path: Path, packages: dict, installed: list[str]) -> Path:

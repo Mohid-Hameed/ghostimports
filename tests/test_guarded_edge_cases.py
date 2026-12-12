@@ -1,15 +1,10 @@
 from pathlib import Path
 
 import pytest
+from conftest import write
 
 from ghostimports.analyze import analyze
 from ghostimports.scanner import scan_dir
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def kinds(root: Path) -> dict[tuple[str, int], str]:

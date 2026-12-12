@@ -1,24 +1,8 @@
-import subprocess
-import sys
 from pathlib import Path
 
+from conftest import run_cli, write
+
 SAMPLE = Path(__file__).parent.parent / "samples" / "agentpr"
-
-
-def run_cli(*args, cwd=None):
-    return subprocess.run(
-        [sys.executable, "-m", "ghostimports", *args],
-        capture_output=True,
-        check=False,
-        text=True,
-        cwd=cwd,
-    )
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
 
 
 def test_module_entry_point_on_sample_prints_expected_line():

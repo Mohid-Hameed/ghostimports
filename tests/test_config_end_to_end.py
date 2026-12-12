@@ -1,9 +1,8 @@
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-from conftest import write
+from conftest import run_cli, write
 
 from ghostimports.analyze import analyze
 from ghostimports.config import Config
@@ -11,15 +10,6 @@ from ghostimports.envmap import EnvInfo
 from ghostimports.scanner import scan_dir
 
 PYPROJECT_HEAD = "[project]\nname='demo'\nversion='1'\n"
-
-
-def run_cli(*args):
-    return subprocess.run(
-        [sys.executable, "-m", "ghostimports", *args],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
 
 
 def fake_python(directory: Path, installed: list[str]) -> Path:

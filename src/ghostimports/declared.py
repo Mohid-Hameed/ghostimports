@@ -112,9 +112,16 @@ def _logical_lines(text: str) -> Iterator[str]:
 def parse_requirements(path: Path) -> list[DeclaredDep]:
     """Declared dependencies from a requirements file.
 
-    Files whose name contains "dev" (requirements-dev.txt) are labelled dev, others main.
+    requirements.txt is main, requirements-dev.txt is dev, and any other requirements-X.txt
+    is labelled "requirements:X" so test, ci and lint tools are never reported unused.
     """
-    group = "dev" if "dev" in path.name.lower() else "main"
+    suffix = path.stem.lower().removeprefix("requirements").lstrip("-_.")
+    if not suffix:
+        group = "main"
+    elif "dev" in suffix:
+        group = "dev"
+    else:
+        group = f"requirements:{suffix}"
     try:
         text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:

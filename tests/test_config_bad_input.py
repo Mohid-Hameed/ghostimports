@@ -1,14 +1,7 @@
-from pathlib import Path
-
 import pytest
+from conftest import write
 
 from ghostimports.cli import main
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def run_check(capsys, *args: str) -> tuple[int, str, str]:

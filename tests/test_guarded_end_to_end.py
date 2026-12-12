@@ -2,6 +2,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conftest import write
+
 
 def run_check(root: Path, *extra: str) -> subprocess.CompletedProcess:
     return subprocess.run(
@@ -10,12 +12,6 @@ def run_check(root: Path, *extra: str) -> subprocess.CompletedProcess:
         check=False,
         text=True,
     )
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
 
 
 def test_mixed_repo_reports_every_bucket_with_the_right_exit_code(tmp_path):

@@ -1,13 +1,9 @@
 from pathlib import Path
 
+from conftest import write
+
 from ghostimports.classify import first_party_modules, third_party
 from ghostimports.scanner import ImportRecord, scan_dir
-
-
-def write(root: Path, relative: str, text: str = "") -> None:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text)
 
 
 def test_first_party_in_repo_root_layout(tmp_path):

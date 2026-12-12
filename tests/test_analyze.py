@@ -1,16 +1,11 @@
 from pathlib import Path
 
 import pytest
+from conftest import write
 
 from ghostimports.analyze import analyze
 from ghostimports.config import Config
 from ghostimports.envmap import EnvInfo
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
 
 
 def make_repo(root: Path, source: str, dependencies: list[str]) -> None:
@@ -94,6 +89,13 @@ def test_optional_and_dev_dependencies_are_never_unused(tmp_path):
     write(tmp_path, "app.py", "print('hi')\n")
 
     assert analyze(tmp_path).unused == []
+
+
+def test_dependency_in_requirements_test_file_is_never_unused(tmp_path):
+    make_repo(tmp_path, "import os\n", [])
+    write(tmp_path, "requirements-test.txt", "pytest\n")
+
+    assert analyze(tmp_path, None, Config()).unused == []
 
 
 def test_dependency_declared_twice_is_reported_once(tmp_path):
@@ -350,6 +352,15 @@ def test_dotted_mapping_key_maps_a_namespace_import(tmp_path):
     info = env({"acme": ("acme-core", "acme-billing")}, {"acme-core", "acme-billing"})
 
     report = analyze(tmp_path, info, Config(mapping={"acme.billing": "acme-billing"}))
+
+    assert report.undeclared == []
+    assert report.unused == []
+
+
+def test_mid_level_mapping_key_maps_a_deeper_import(tmp_path):
+    make_repo(tmp_path, "from google.cloud.storage import Client\n", ["google-cloud-storage"])
+
+    report = analyze(tmp_path, None, Config(mapping={"google.cloud": "google-cloud-storage"}))
 
     assert report.undeclared == []
     assert report.unused == []

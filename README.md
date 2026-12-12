@@ -27,10 +27,14 @@ ghostimports check DIR [--python PATH | --no-env] [--exit-zero]
 
 Imports are mapped to distributions through the interpreter's installed metadata, then the alias table (`yaml` -> `PyYAML`), then the import name. The interpreter is `--python PATH`, else `DIR/.venv/bin/python` (`DIR/.venv/Scripts/python.exe` on Windows) if it exists, else the interpreter running ghostimports. `--no-env` skips the interpreter and uses only the alias table. If the interpreter cannot be run, a warning goes to stderr and the alias table is used.
 
+The default `DIR/.venv` interpreter is executed, so on a checkout you do not trust (a pull request from a fork, say) it runs whatever binary that branch committed. In CI, pass `--python` with an interpreter you provisioned yourself, or `--no-env`.
+
+Requirements files are grouped by name: `requirements.txt` is main, a name containing `dev` is dev, and any other `requirements-X.txt` is `requirements:X`. Only main dependencies can be reported unused.
+
 ### Sample
 
 ```
-$ uv run ghostimports check samples/agentpr --exit-zero
+$ uv run ghostimports check samples/agentpr --no-env --exit-zero
 undeclared: PIL (pillow, via alias)  src/agentpr/loader.py:5
 undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4
 unused: click
@@ -38,7 +42,7 @@ optional: ujson (guarded)  src/agentpr/fast.py:2
 ignored: 1
 ```
 
-`samples/agentpr` declares `requests`, `click` and `gunicorn` but imports `requests`, `yaml` and `PIL`. Its `ignore_unused` setting hides `gunicorn`, which only runs from the command line, and the `ignored: 1` line counts it. If `requests` is not installed in the interpreter you check against, a `not installed: requests` line is added.
+`samples/agentpr` declares `requests`, `click` and `gunicorn` but imports `requests`, `yaml` and `PIL`. Its `ignore_unused` setting hides `gunicorn`, which only runs from the command line, and the `ignored: 1` line counts it. Without `--no-env`, imports whose distribution is missing from the checked interpreter also get `not installed:` lines.
 
 ### Configuration
 
@@ -129,3 +133,14 @@ $ uv run ghostimports check samples/agentpr --no-env --format sarif --exit-zero
 | GI002 | unused | error | a main dependency that is never imported |
 | GI003 | not-installed | error | an import missing from the target interpreter |
 | GI004 | optional | note | an undeclared import under `try/except ImportError` or `TYPE_CHECKING` |
+
+## Limits
+
+- `-r`/`-c` includes and `-e` lines in requirements files are skipped, so dependencies declared in an included file are not seen unless that file is itself named `requirements*.txt` in the repository root.
+- Only `requirements*.txt` files in the repository root are read.
+- The alias table has ten entries. Other imports whose name differs from their distribution are resolved through the interpreter's metadata, or need a `mapping` entry.
+- `--python` that cannot be run produces a warning and falls back to the alias table rather than failing.
+
+## License
+
+MIT

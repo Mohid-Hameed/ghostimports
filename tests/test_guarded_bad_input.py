@@ -2,18 +2,10 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import write
 
 from ghostimports.cli import main
 from ghostimports.scanner import scan_dir
-
-
-def write(root: Path, relative: str, text: str | bytes) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(text, bytes):
-        path.write_bytes(text)
-    else:
-        path.write_text(text, encoding="utf-8")
 
 
 def run_check(root: Path, capsys, *extra: str) -> tuple[int, str, str]:

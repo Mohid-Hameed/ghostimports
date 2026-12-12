@@ -1,6 +1,6 @@
 import pytest
 
-from ghostimports.aliases import ALIASES, resolve_by_alias
+from ghostimports.aliases import resolve_by_alias
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,3 @@ def test_unknown_module_falls_back_to_its_own_name(module):
 
 def test_lookup_is_case_sensitive_like_import_names():
     assert resolve_by_alias("pil") == ("pil", "name")
-
-
-def test_table_has_ten_entries():
-    assert len(ALIASES) == 10

@@ -3,14 +3,10 @@ import stat
 import sys
 from pathlib import Path
 
+from conftest import write
+
 from ghostimports.analyze import analyze
 from ghostimports.envmap import EnvInfo, load_env
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def fake_interpreter(directory: Path, payload: dict) -> Path:

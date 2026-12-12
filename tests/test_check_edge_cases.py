@@ -1,13 +1,7 @@
-from pathlib import Path
+from conftest import write
 
 from ghostimports.cli import main
 from ghostimports.declared import parse_requirements
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def test_google_protobuf_import_is_covered_by_declared_protobuf(tmp_path, capsys):

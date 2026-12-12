@@ -1,15 +1,9 @@
-from pathlib import Path
+from conftest import write
 
 from ghostimports.analyze import analyze
 from ghostimports.config import Config, load_config
 from ghostimports.envmap import EnvInfo
 from ghostimports.scanner import scan_dir
-
-
-def write(root: Path, relative: str, text: str) -> None:
-    path = root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def test_empty_config_table_gives_defaults_without_warning(tmp_path, capsys):
