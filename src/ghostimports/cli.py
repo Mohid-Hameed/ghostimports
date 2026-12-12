@@ -94,7 +94,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.path.is_dir():
             print(f"ghostimports: not a directory: {args.path}", file=sys.stderr)
             return 2
-        records = list(third_party(scan_dir(args.path), args.path))
+        try:
+            config = load_config(args.path)
+        except ConfigError as error:
+            print(f"ghostimports: {error}", file=sys.stderr)
+            return 2
+        records = list(third_party(scan_dir(args.path, config.exclude), args.path))
         for line in _format_import_lines(records):
             print(line)
     elif args.command == "check":
