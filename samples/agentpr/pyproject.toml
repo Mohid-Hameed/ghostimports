@@ -5,4 +5,9 @@ requires-python = ">=3.11"
 dependencies = [
     "requests>=2.31",
     "click>=8",
+    "gunicorn>=21",
 ]
+
+[tool.ghostimports]
+# gunicorn runs the app from the command line and is never imported.
+ignore_unused = ["gunicorn"]

@@ -2,12 +2,13 @@ import argparse
 import sys
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from ghostimports import __version__
 from ghostimports.analyze import analyze
 from ghostimports.classify import third_party
-from ghostimports.config import ConfigError
+from ghostimports.config import ConfigError, load_config
 from ghostimports.declared import DeclaredDependencyError
 from ghostimports.envmap import EnvInfo, find_python, load_env
 from ghostimports.render import render_json, render_sarif, render_text
@@ -43,6 +44,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="write the report to FILE instead of stdout",
+    )
+    check_parser.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        metavar="MODULE",
+        help="drop MODULE from all findings; repeatable, adds to ignore_modules in pyproject.toml",
     )
     environment = check_parser.add_mutually_exclusive_group()
     environment.add_argument(
@@ -99,7 +107,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             python = find_python(args.path, args.python)
             env = load_env(python)
         try:
-            report = analyze(args.path, env)
+            config = load_config(args.path)
+            config = replace(config, ignore_modules=config.ignore_modules | set(args.ignore))
+            report = analyze(args.path, env, config)
         except (ConfigError, DeclaredDependencyError) as error:
             print(f"ghostimports: {error}", file=sys.stderr)
             return 2
