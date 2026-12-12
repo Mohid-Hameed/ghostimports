@@ -65,5 +65,6 @@ def test_unknown_format_is_a_usage_error(capsys):
 
 
 def test_sarif_with_exit_zero_on_sample_prints_version(capsys):
-    assert main(["check", str(SAMPLE), "--format", "sarif", "--exit-zero"]) == 0
+    argv = ["check", str(SAMPLE), "--no-env", "--format", "sarif", "--exit-zero"]
+    assert main(argv) == 0
     assert '"version": "2.1.0"' in capsys.readouterr().out

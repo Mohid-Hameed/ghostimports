@@ -70,7 +70,9 @@ def test_unicode_and_space_in_path_survive_json_and_sarif_uris(tmp_path, capsys)
     assert finding["line"] == 3
     (result,) = sarif_document["runs"][0]["results"]
     uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
-    assert uri.replace("%20", " ") == "pkg dir/módulo ü.py"
+    assert uri == "pkg%20dir/m%C3%B3dulo%20%C3%BC.py"
+    location = result["locations"][0]["physicalLocation"]["artifactLocation"]
+    assert location["uriBaseId"] == "%SRCROOT%"
 
 
 def test_same_module_in_many_files_is_one_finding_in_json(tmp_path, capsys):

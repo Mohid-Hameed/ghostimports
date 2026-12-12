@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 from ghostimports import __version__
 from ghostimports.analyze import ImportFinding, Report
@@ -162,7 +163,10 @@ def render_sarif(report: Report, root: Path) -> str:
                 "locations": [
                     {
                         "physicalLocation": {
-                            "artifactLocation": {"uri": f.file.as_posix()},
+                            "artifactLocation": {
+                                "uri": quote(f.file.as_posix()),
+                                "uriBaseId": "%SRCROOT%",
+                            },
                             "region": {"startLine": f.line},
                         }
                     }
