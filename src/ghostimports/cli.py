@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ghostimports import __version__
-from ghostimports.analyze import ImportFinding, Report, analyze
+from ghostimports.analyze import analyze
 from ghostimports.classify import third_party
 from ghostimports.declared import DeclaredDependencyError
 from ghostimports.envmap import EnvInfo, find_python, load_env
+from ghostimports.render import render_json, render_sarif, render_text
 from ghostimports.scanner import ImportRecord, scan_dir
 
 
@@ -30,6 +31,18 @@ def build_parser() -> argparse.ArgumentParser:
     check_parser.add_argument(
         "--exit-zero", action="store_true", help="exit 0 even when there are findings"
     )
+    check_parser.add_argument(
+        "--format",
+        choices=("text", "json", "sarif"),
+        default="text",
+        help="report format (default: text)",
+    )
+    check_parser.add_argument(
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="write the report to FILE instead of stdout",
+    )
     environment = check_parser.add_mutually_exclusive_group()
     environment.add_argument(
         "--python",
@@ -44,25 +57,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip reading the environment and use only the alias table",
     )
     return parser
-
-
-def _format_report_lines(report: Report) -> list[str]:
-    def describe(finding: ImportFinding) -> str:
-        return (
-            f"{finding.module} ({finding.distribution}, via {finding.resolved_by})"
-            f"  {finding.file.as_posix()}:{finding.line}"
-        )
-
-    return (
-        [f"undeclared: {describe(finding)}" for finding in report.undeclared]
-        + [f"undeclared (test): {describe(finding)}" for finding in report.undeclared_test]
-        + [f"not installed: {describe(finding)}" for finding in report.not_installed]
-        + [f"unused: {dependency.name}" for dependency in report.unused]
-        + [
-            f"optional: {finding.module} ({finding.kind})  {finding.file.as_posix()}:{finding.line}"
-            for finding in report.optional
-        ]
-    )
 
 
 def _format_import_lines(records: Sequence[ImportRecord]) -> list[str]:
@@ -99,15 +93,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"ghostimports: not a directory: {args.path}", file=sys.stderr)
             return 2
         env: EnvInfo | None = None
+        python: Path | None = None
         if not args.no_env:
-            env = load_env(find_python(args.path, args.python))
+            python = find_python(args.path, args.python)
+            env = load_env(python)
         try:
             report = analyze(args.path, env)
         except DeclaredDependencyError as error:
             print(f"ghostimports: {error}", file=sys.stderr)
             return 2
-        for line in _format_report_lines(report):
-            print(line)
+        if args.format == "json":
+            output = render_json(report, args.path, python)
+        elif args.format == "sarif":
+            output = render_sarif(report, args.path)
+        else:
+            output = render_text(report)
+        if args.output is None:
+            print(output, end="")
+        else:
+            try:
+                args.output.write_text(output, encoding="utf-8")
+            except OSError as error:
+                print(f"ghostimports: cannot write {args.output}: {error}", file=sys.stderr)
+                return 2
         if report.has_findings and not args.exit_zero:
             return 1
     return 0
