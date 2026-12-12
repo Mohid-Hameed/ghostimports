@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -16,12 +16,8 @@ class ConfigError(ValueError):
 class Config:
     ignore_modules: frozenset[str] = frozenset()
     ignore_unused: frozenset[str] = frozenset()
-    mapping: dict[str, str] | None = None
+    mapping: dict[str, str] = field(default_factory=dict)
     exclude: tuple[str, ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.mapping is None:
-            object.__setattr__(self, "mapping", {})
 
 
 _LIST_KEYS = ("ignore_modules", "ignore_unused", "exclude")

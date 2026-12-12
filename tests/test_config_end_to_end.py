@@ -77,7 +77,7 @@ def test_ignored_declared_module_missing_from_env_is_silent(tmp_path):
     completed = run_cli("check", str(tmp_path), "--python", str(interpreter))
 
     assert completed.returncode == 0
-    assert "click" not in completed.stdout.replace("ignored", "")
+    assert completed.stdout.splitlines() == ["ignored: 1"]
 
 
 def test_ignored_module_is_absent_from_json_output(tmp_path):

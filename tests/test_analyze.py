@@ -345,6 +345,26 @@ def test_mapping_is_checked_before_the_env(tmp_path):
     assert report.unused == []
 
 
+def test_dotted_mapping_key_maps_a_namespace_import(tmp_path):
+    make_repo(tmp_path, "from acme.billing import api\n", ["acme-billing"])
+    info = env({"acme": ("acme-core", "acme-billing")}, {"acme-core", "acme-billing"})
+
+    report = analyze(tmp_path, info, Config(mapping={"acme.billing": "acme-billing"}))
+
+    assert report.undeclared == []
+    assert report.unused == []
+
+
+def test_dotted_mapping_key_wins_over_top_level_key(tmp_path):
+    make_repo(tmp_path, "from acme.billing import api\n", [])
+
+    [finding] = analyze(
+        tmp_path, None, Config(mapping={"acme": "acme-core", "acme.billing": "acme-billing"})
+    ).undeclared
+
+    assert (finding.distribution, finding.resolved_by) == ("acme-billing", "config")
+
+
 def test_mapped_import_is_undeclared_with_config_source(tmp_path):
     make_repo(tmp_path, "import mymod\n", [])
 
