@@ -2,15 +2,83 @@
 
 Find Python imports your project never declared, deps it never uses, and imports missing from the environment, all offline.
 
-Coding agents often write code that imports packages the project never declares in `pyproject.toml` or `requirements.txt`, and the import still works locally because the package happens to be installed. The mistake only shows up later in CI or production, and reviewers have to spot it by reading every import by hand.
+## The problem
 
-## Install
+Coding agents often write Python that imports packages the project never declares in `pyproject.toml` or `requirements.txt`. Sometimes the import works on the author's machine because the package happens to be installed. The mistake shows up later in CI or production, and reviewers have to catch it by reading every import by hand.
+
+Existing tools have two gaps here. Many guess which distribution provides an import by matching names, so aliases like `yaml` -> `PyYAML` or `PIL` -> `pillow` come out wrong. They also tend not to treat `try/except ImportError` fallbacks differently from hard imports.
+
+ghostimports is a CLI with no third-party dependencies. It reads the repo's source, its dependency files, and the target interpreter's installed metadata. In one pass it reports undeclared, unused and not-installed packages, and it exits non-zero so it can run as a pre-merge gate.
+
+## How it works
+
+The code is a pipeline of pure modules, so each step can be tested alone.
+
+```mermaid
+flowchart LR
+  A[repo dir] --> B[scanner: ast walk]
+  B --> C[classify: drop stdlib and first-party]
+  A --> D[declared: pyproject and requirements]
+  E[target python] --> F[envmap: packages_distributions]
+  G[alias table] --> F
+  C --> H[analyze]
+  D --> H
+  F --> H
+  I[tool.ghostimports config] --> H
+  H --> J{render}
+  J --> K[text]
+  J --> L[JSON]
+  J --> M[SARIF]
+  H --> N[exit code]
+```
+
+Data flow:
+
+1. `scanner.py` walks the target directory, skipping `.venv`, build and dot directories, and parses each `.py` file with `ast`. It yields `ImportRecord(module_top, file, line, kind)`. `kind` is `hard`, `guarded`, `type_checking` or `test`. Relative imports are dropped.
+2. `classify.py` removes standard-library modules (`sys.stdlib_module_names`) and first-party modules. First-party modules are the top-level packages and modules found in the repo root and in `src/`.
+3. `declared.py` parses `pyproject.toml` with `tomllib` (`[project].dependencies`, optional dependencies, `[dependency-groups]`) and the `requirements*.txt` files. Each entry is reduced to a PEP 503 normalized name with a group label (`main`, `optional:<x>`, `dev`).
+4. `envmap.py` builds an import-to-distributions map. It runs a short snippet in the target interpreter through `subprocess`. The snippet prints `packages_distributions()` and the installed distribution names as JSON. The interpreter is `--python`, else `<repo>/.venv/bin/python`, else `sys.executable`. If an import is not in the environment, the alias table is tried, then the normalized import name itself.
+5. `analyze.py` joins these into a `Report` with the buckets `undeclared`, `unused`, `not_installed`, `optional` and `ignored`, and applies the `[tool.ghostimports]` config (ignore lists, extra mappings).
+6. `render.py` writes the report as text, JSON or SARIF 2.1.0. `cli.py` (argparse) provides the `imports` and `check` subcommands.
+
+Exit codes: 0 clean, 1 findings, 2 usage error. `--exit-zero` forces 0 in place of 1. A write failure for `--output` still exits 2.
+
+Trade-offs:
+
+- Installed packages are resolved from the target interpreter's metadata, not from names. This is accurate, but it means the tool runs a subprocess. The default `<repo>/.venv` interpreter is executed, so on a checkout you do not trust (a pull request from a fork, say) it runs whatever binary that branch committed. In CI, pass `--python` with an interpreter you provisioned yourself, or `--no-env`.
+- For packages that are not installed, the mapping falls back to a small built-in alias table, then to the import name. Every finding states which source produced its mapping: `env`, `alias` or `name`. An import outside the table whose distribution has a different name needs a `mapping` entry in the config.
+- Guarded imports (`try/except ImportError`, `if TYPE_CHECKING`) and imports under `tests/` are kept apart from hard imports. Guarded undeclared imports are reported as `optional`, at note level, and do not count as hard failures.
+- Requirements files are read only from the repository root. `-r`/`-c` includes and `-e` lines are skipped.
+- If the chosen interpreter cannot be run, ghostimports prints a warning to stderr and falls back to the alias table instead of failing.
+
+## What's different
+
+| | ghostimports | deptry | pipreqs | ruff / flake8 | pip check / pip-audit |
+| --- | --- | --- | --- | --- | --- |
+| Reports undeclared imports | Yes | Yes | No (generates a requirements file instead) | No | No |
+| Reports declared-but-unused deps | Yes | Yes | No | No | No |
+| Separate not-installed bucket | Yes | No | No | No | No |
+| Import-to-distribution mapping | The target interpreter's `packages_distributions()`, then an alias table, then the import name | Mostly names and its own lookups | PyPI lookups for names | None | None |
+| Treats guarded imports separately | Yes (`optional` bucket) | Not claimed here | Not claimed here | No | No |
+| Compares source against declared deps | Yes | Yes | No | No | No |
+| SARIF output | Yes | No | No | Not claimed here | Not claimed here |
+| Needs network | No | Not claimed here | Yes (PyPI lookups) | No | `pip-audit`: not claimed here |
+| Looks at source imports | Yes | Yes | Yes | Within one file only | No |
+
+ruff and flake8 catch unused imports inside a file, but they do not know which distribution provides a module or what the project declares. `pip check` and `pip-audit` check installed-package consistency and vulnerabilities, not source imports.
+
+## Quickstart
+
+Requirements: Python 3.11 or newer (`tomllib` is in the standard library from 3.11) and [uv](https://docs.astral.sh/uv/). The steps are the same on macOS and Linux.
+
+1. Install uv by following its documentation. On macOS, `brew install uv` also works.
+2. From a checkout of this repository, install the project:
 
 ```
 uv sync
 ```
 
-## Usage
+Usage:
 
 ```
 ghostimports imports DIR
@@ -19,86 +87,37 @@ ghostimports check DIR [--python PATH | --no-env] [--exit-zero]
                         [--ignore MODULE ...]
 ```
 
-`check` reports three kinds of findings and exits 1 when there are any (2 on a usage error):
-
-- `undeclared`: a third-party import that no dependency declares.
-- `not installed`: an import whose distribution is missing from the target interpreter.
-- `unused`: a main dependency that is never imported. Optional and dev groups are not checked.
-
-Imports are mapped to distributions through the interpreter's installed metadata, then the alias table (`yaml` -> `PyYAML`), then the import name. The interpreter is `--python PATH`, else `DIR/.venv/bin/python` (`DIR/.venv/Scripts/python.exe` on Windows) if it exists, else the interpreter running ghostimports. `--no-env` skips the interpreter and uses only the alias table. If the interpreter cannot be run, a warning goes to stderr and the alias table is used.
-
-The default `DIR/.venv` interpreter is executed, so on a checkout you do not trust (a pull request from a fork, say) it runs whatever binary that branch committed. In CI, pass `--python` with an interpreter you provisioned yourself, or `--no-env`.
-
-Requirements files are grouped by name: `requirements.txt` is main, a name containing `dev` is dev, and any other `requirements-X.txt` is `requirements:X`. Only main dependencies can be reported unused.
-
-### Sample
+List the third-party imports of the sample project:
 
 ```
-$ uv run ghostimports check samples/agentpr --no-env --exit-zero
+$ uv run ghostimports imports samples/agentpr
+PIL  src/agentpr/loader.py:5  (1 use)
+pytest  tests/test_loader.py:1  (1 use)
+requests  src/agentpr/fast.py:6  (2 uses)
+ujson  src/agentpr/fast.py:2  (1 use)
+yaml  src/agentpr/loader.py:4  (1 use)
+```
+
+Check the sample against its declared dependencies and the environment:
+
+```
+$ uv run ghostimports check samples/agentpr --exit-zero
 undeclared: PIL (pillow, via alias)  src/agentpr/loader.py:5
 undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4
+not installed: PIL (pillow, via alias)  src/agentpr/loader.py:5
+not installed: requests (requests, via name)  src/agentpr/fast.py:6
+not installed: yaml (PyYAML, via alias)  src/agentpr/loader.py:4
 unused: click
 optional: ujson (guarded)  src/agentpr/fast.py:2
 ignored: 1
 ```
 
-`samples/agentpr` declares `requests`, `click` and `gunicorn` but imports `requests`, `yaml` and `PIL`. Its `ignore_unused` setting hides `gunicorn`, which only runs from the command line, and the `ignored: 1` line counts it. Without `--no-env`, imports whose distribution is missing from the checked interpreter also get `not installed:` lines.
+The sample's `ujson` import is guarded, so it lands in `optional` rather than `undeclared`. The `ignored: 1` line counts what the project's `[tool.ghostimports]` config suppressed.
 
-### Configuration
-
-Projects can silence known cases in the `[tool.ghostimports]` table of the checked repo's `pyproject.toml`:
-
-```toml
-[tool.ghostimports]
-ignore_modules = ["PIL"]            # drop these imports from every bucket
-ignore_unused = ["gunicorn"]        # declared deps that are used but never imported
-mapping = { mymod = "my-dist" }     # extra import -> distribution entries, checked before the env
-exclude = ["scripts/**"]            # glob paths the scanner skips
-```
-
-Unknown keys produce a warning on stderr. `--ignore MODULE` (repeatable) adds to `ignore_modules`. When anything was suppressed, the text report ends with `ignored: N`: the number of distinct modules dropped by `ignore_modules`, plus the number of dependencies hidden by `ignore_unused`.
-
-`exclude` patterns use shell-style globs (`fnmatch`) matched against the path relative to the checked directory, written with `/` separators. `*` also matches `/`, so `scripts/*` and `scripts/**` both cover everything below `scripts`. Patterns are anchored at the start: `scripts/**` matches only the top-level `scripts` directory, while `*/scripts/**` matches only nested ones, and `*.py` matches every Python file because `*` crosses directories. A directory that matches is not walked at all.
-
-### Output formats
-
-`--format` selects `text` (the default), `json` or `sarif`. `--output FILE` writes the report to FILE instead of stdout; if FILE cannot be written, ghostimports prints the reason to stderr and exits 2, even with `--exit-zero`.
-
-Exit codes are the same for every format: 0 when clean, 1 when there are findings, 2 on a usage error. `--exit-zero` turns 1 into 0.
-
-JSON output has sorted keys, so repeated runs on the same repo are byte-identical. `root` is the absolute path of DIR, `python` is the interpreter that was read (`null` with `--no-env`), and `file` is relative to `root`. `module` is `null` for unused dependencies, which point at `pyproject.toml` or the requirements file they came from, line 1. `summary` counts findings per bucket, including `undeclared_test` for undeclared imports in test files.
+Write SARIF 2.1.0 for CI (first result shown, rest of the output omitted):
 
 ```
-$ uv run ghostimports check samples/agentpr --no-env --format json --exit-zero
-{
-  "findings": [
-    {
-      "bucket": "undeclared",
-      "distribution": "pillow",
-      "file": "src/agentpr/loader.py",
-      "line": 5,
-      "module": "PIL",
-      "source": "alias"
-    },
-    ...
-  ],
-  "python": null,
-  "root": "/home/me/ghostimports/samples/agentpr",
-  "summary": {
-    "not_installed": 0,
-    "optional": 1,
-    "undeclared": 2,
-    "undeclared_test": 0,
-    "unused": 1
-  },
-  "version": 1
-}
-```
-
-SARIF output is version 2.1.0 with one run whose driver is `ghostimports`. Artifact URIs are percent-encoded paths relative to the repository, with `uriBaseId` set to `%SRCROOT%`.
-
-```
-$ uv run ghostimports check samples/agentpr --no-env --format sarif --exit-zero
+$ uv run ghostimports check samples/agentpr --format sarif --exit-zero
 {
   "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
   "runs": [
@@ -127,20 +146,54 @@ $ uv run ghostimports check samples/agentpr --no-env --format sarif --exit-zero
         ...
 ```
 
-| Rule | Name | Level | Reported for |
+SARIF rules:
+
+| Rule | Name | Level | Meaning |
 | --- | --- | --- | --- |
-| GI001 | undeclared | error | an import no dependency declares, in source or test files |
-| GI002 | unused | error | a main dependency that is never imported |
-| GI003 | not-installed | error | an import missing from the target interpreter |
-| GI004 | optional | note | an undeclared import under `try/except ImportError` or `TYPE_CHECKING` |
+| GI001 | undeclared | error | Import is not declared as a dependency |
+| GI002 | unused | error | Declared dependency is never imported |
+| GI003 | not-installed | error | Import is not installed in the target environment |
+| GI004 | optional | note | Guarded or type-checking import of an undeclared package |
 
-## Limits
+Configuration lives in the `[tool.ghostimports]` table of the checked repo's `pyproject.toml`:
 
-- `-r`/`-c` includes and `-e` lines in requirements files are skipped, so dependencies declared in an included file are not seen unless that file is itself named `requirements*.txt` in the repository root.
-- Only `requirements*.txt` files in the repository root are read.
-- The alias table has ten entries. Other imports whose name differs from their distribution are resolved through the interpreter's metadata, or need a `mapping` entry.
-- `--python` that cannot be run produces a warning and falls back to the alias table rather than failing.
+```toml
+[tool.ghostimports]
+ignore_modules = ["PIL"]            # drop these imports from every bucket
+ignore_unused = ["gunicorn"]        # declared deps that are used but never imported
+mapping = { mymod = "my-dist" }     # extra import -> distribution entries, checked before the env
+exclude = ["scripts/**"]            # glob paths the scanner skips
+```
 
-## License
+`--ignore MODULE` (repeatable) adds to `ignore_modules`. `--no-env` skips the interpreter and uses only the alias table. `--output FILE` writes the report to a file instead of stdout.
 
-MIT
+### Not yet implemented
+
+None. All planned features are implemented.
+
+## Project structure and tests
+
+```
+src/ghostimports/
+  scanner.py    ast walk, ImportRecord, hard/guarded/type_checking/test kinds
+  classify.py   drop stdlib and first-party modules
+  declared.py   pyproject.toml and requirements*.txt parsing
+  envmap.py     target interpreter metadata via subprocess
+  aliases.py    built-in alias table
+  config.py     [tool.ghostimports] loading
+  analyze.py    join into a Report
+  render.py     text, JSON, SARIF
+  cli.py        argparse entry point
+samples/agentpr/   sample project used in the examples above
+tests/             pytest suite
+```
+
+Run the tests:
+
+```
+uv run pytest -q
+```
+
+## About
+
+This project was planned and built by an autonomous multi-agent pipeline (AutonomousLab) under the owner's account.
