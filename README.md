@@ -16,6 +16,7 @@ uv sync
 ghostimports imports DIR
 ghostimports check DIR [--python PATH | --no-env] [--exit-zero]
                         [--format text|json|sarif] [--output FILE]
+                        [--ignore MODULE ...]
 ```
 
 `check` reports three kinds of findings and exits 1 when there are any (2 on a usage error):
@@ -33,9 +34,27 @@ $ uv run ghostimports check samples/agentpr --exit-zero
 undeclared: PIL (pillow, via alias)  src/agentpr/loader.py:5
 undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4
 unused: click
+optional: ujson (guarded)  src/agentpr/fast.py:2
+ignored: 1
 ```
 
-`samples/agentpr` declares `requests` and `click` but imports `requests`, `yaml` and `PIL`. If `requests` is not installed in the interpreter you check against, a `not installed: requests` line is added.
+`samples/agentpr` declares `requests`, `click` and `gunicorn` but imports `requests`, `yaml` and `PIL`. Its `ignore_unused` setting hides `gunicorn`, which only runs from the command line, and the `ignored: 1` line counts it. If `requests` is not installed in the interpreter you check against, a `not installed: requests` line is added.
+
+### Configuration
+
+Projects can silence known cases in the `[tool.ghostimports]` table of the checked repo's `pyproject.toml`:
+
+```toml
+[tool.ghostimports]
+ignore_modules = ["PIL"]            # drop these imports from every bucket
+ignore_unused = ["gunicorn"]        # declared deps that are used but never imported
+mapping = { mymod = "my-dist" }     # extra import -> distribution entries, checked before the env
+exclude = ["scripts/**"]            # glob paths the scanner skips
+```
+
+Unknown keys produce a warning on stderr. `--ignore MODULE` (repeatable) adds to `ignore_modules`. When anything was suppressed, the text report ends with `ignored: N`: the number of distinct modules dropped by `ignore_modules`, plus the number of dependencies hidden by `ignore_unused`.
+
+`exclude` patterns use shell-style globs (`fnmatch`) matched against the path relative to the checked directory, written with `/` separators. `*` also matches `/`, so `scripts/*` and `scripts/**` both cover everything below `scripts`. Patterns are anchored at the start: `scripts/**` matches only the top-level `scripts` directory, while `*/scripts/**` matches only nested ones, and `*.py` matches every Python file because `*` crosses directories. A directory that matches is not walked at all.
 
 ### Output formats
 

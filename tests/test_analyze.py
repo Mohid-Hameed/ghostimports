@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from ghostimports.analyze import analyze
+from ghostimports.config import Config
 from ghostimports.envmap import EnvInfo
 
 
@@ -285,3 +286,124 @@ def test_test_only_import_counts_as_using_main_dependency(tmp_path):
     write(tmp_path, "tests/test_a.py", "import pytest\n")
 
     assert analyze(tmp_path).unused == []
+
+
+def test_ignore_modules_drops_undeclared_import_and_counts_it(tmp_path):
+    make_repo(tmp_path, "import PIL\nimport yaml\n", [])
+    config = Config(ignore_modules=frozenset({"PIL"}))
+
+    report = analyze(tmp_path, None, config)
+
+    assert [finding.module for finding in report.undeclared] == ["yaml"]
+    assert report.ignored == 1
+
+
+def test_ignore_modules_drops_not_installed_and_still_counts_the_dependency_as_used(tmp_path):
+    make_repo(tmp_path, "import PIL\n", ["pillow"])
+    config = Config(ignore_modules=frozenset({"PIL"}))
+
+    report = analyze(tmp_path, env({}, set()), config)
+
+    assert report.not_installed == []
+    assert report.unused == []
+    assert report.ignored == 1
+
+
+def test_ignore_modules_drops_optional_imports(tmp_path):
+    make_repo(tmp_path, "try:\n    import ujson\nexcept ImportError:\n    ujson = None\n", [])
+
+    report = analyze(tmp_path, None, Config(ignore_modules=frozenset({"ujson"})))
+
+    assert report.optional == []
+    assert report.ignored == 1
+
+
+def test_ignore_unused_hides_declared_dependency_and_counts_it(tmp_path):
+    make_repo(tmp_path, "import os\n", ["gunicorn", "requests"])
+    config = Config(ignore_unused=frozenset({"Gunicorn"}))
+
+    report = analyze(tmp_path, None, config)
+
+    assert [dep.name for dep in report.unused] == ["requests"]
+    assert report.ignored == 1
+
+
+def test_nothing_ignored_when_config_matches_no_finding(tmp_path):
+    make_repo(tmp_path, "import yaml\n", ["pyyaml"])
+    config = Config(ignore_modules=frozenset({"PIL"}), ignore_unused=frozenset({"gunicorn"}))
+
+    assert analyze(tmp_path, None, config).ignored == 0
+
+
+def test_mapping_is_checked_before_the_env(tmp_path):
+    make_repo(tmp_path, "import mymod\n", ["my-dist"])
+    info = env({"mymod": ("other-dist",)}, {"other-dist", "my-dist"})
+
+    report = analyze(tmp_path, info, Config(mapping={"mymod": "My_Dist"}))
+
+    assert report.undeclared == []
+    assert report.unused == []
+
+
+def test_dotted_mapping_key_maps_a_namespace_import(tmp_path):
+    make_repo(tmp_path, "from acme.billing import api\n", ["acme-billing"])
+    info = env({"acme": ("acme-core", "acme-billing")}, {"acme-core", "acme-billing"})
+
+    report = analyze(tmp_path, info, Config(mapping={"acme.billing": "acme-billing"}))
+
+    assert report.undeclared == []
+    assert report.unused == []
+
+
+def test_dotted_mapping_key_wins_over_top_level_key(tmp_path):
+    make_repo(tmp_path, "from acme.billing import api\n", [])
+
+    [finding] = analyze(
+        tmp_path, None, Config(mapping={"acme": "acme-core", "acme.billing": "acme-billing"})
+    ).undeclared
+
+    assert (finding.distribution, finding.resolved_by) == ("acme-billing", "config")
+
+
+def test_mapped_import_is_undeclared_with_config_source(tmp_path):
+    make_repo(tmp_path, "import mymod\n", [])
+
+    [finding] = analyze(tmp_path, None, Config(mapping={"mymod": "my-dist"})).undeclared
+
+    assert (finding.distribution, finding.resolved_by) == ("my-dist", "config")
+
+
+def test_mapped_distribution_missing_from_env_is_not_installed(tmp_path):
+    make_repo(tmp_path, "import mymod\n", ["my-dist"])
+
+    report = analyze(tmp_path, env({}, set()), Config(mapping={"mymod": "my-dist"}))
+
+    assert [finding.module for finding in report.not_installed] == ["mymod"]
+
+
+def test_analyze_reads_tool_ghostimports_from_pyproject(tmp_path):
+    write(
+        tmp_path,
+        "pyproject.toml",
+        "[project]\nname = 'demo'\ndependencies = ['gunicorn']\n"
+        "[tool.ghostimports]\nignore_modules = ['PIL']\nignore_unused = ['gunicorn']\n"
+        "exclude = ['scripts/**']\n",
+    )
+    write(tmp_path, "app.py", "import PIL\n")
+    write(tmp_path, "scripts/tool.py", "import yaml\n")
+
+    report = analyze(tmp_path)
+
+    assert not report.has_findings
+    assert report.ignored == 2
+
+
+def test_exclude_skips_matching_files_at_any_depth(tmp_path):
+    make_repo(tmp_path, "import os\n", [])
+    write(tmp_path, "scripts/a.py", "import yaml\n")
+    write(tmp_path, "scripts/deep/b.py", "import PIL\n")
+    write(tmp_path, "other/c.py", "import numpy\n")
+
+    report = analyze(tmp_path, None, Config(exclude=("scripts/**",)))
+
+    assert [finding.module for finding in report.undeclared] == ["numpy"]

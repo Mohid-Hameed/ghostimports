@@ -182,3 +182,14 @@ def test_same_module_keeps_one_record_per_statement_with_its_own_kind(tmp_path):
     write(tmp_path, "mod.py", source)
 
     assert [(r.line, r.kind) for r in scan_dir(tmp_path)] == [(1, "hard"), (3, "guarded")]
+
+
+def test_scan_dir_skips_files_matching_exclude_globs(tmp_path):
+    for relative in ("keep.py", "scripts/a.py", "scripts/deep/b.py", "pkg/gen_pb2.py"):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("import yaml\n")
+
+    records = scan_dir(tmp_path, exclude=("scripts/**", "*_pb2.py"))
+
+    assert sorted(record.file.as_posix() for record in records) == ["keep.py"]

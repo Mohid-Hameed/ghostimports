@@ -38,6 +38,7 @@ def test_check_reports_undeclared_sample_imports(capsys):
         "undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4",
         "unused: click",
         "optional: ujson (guarded)  src/agentpr/fast.py:2",
+        "ignored: 1",
     ]
 
 

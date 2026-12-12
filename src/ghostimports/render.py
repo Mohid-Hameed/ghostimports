@@ -119,6 +119,8 @@ def render_text(report: Report) -> str:
             for finding in report.optional
         ]
     )
+    if report.ignored:
+        lines.append(f"ignored: {report.ignored}")
     return "".join(f"{line}\n" for line in lines)
 
 

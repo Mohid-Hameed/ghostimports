@@ -30,7 +30,40 @@ def test_sample_full_output_is_exactly_yaml_and_pil():
         "undeclared: yaml (PyYAML, via alias)  src/agentpr/loader.py:4",
         "unused: click",
         "optional: ujson (guarded)  src/agentpr/fast.py:2",
+        "ignored: 1",
     ]
+
+
+def test_ignore_flag_is_repeatable_and_counted(tmp_path):
+    write(
+        tmp_path,
+        "pyproject.toml",
+        "[project]\nname='demo'\nversion='1'\ndependencies=[]\n",
+    )
+    write(tmp_path, "app.py", "import yaml\nimport PIL\nimport ujson\n")
+
+    completed = run_cli("check", "--no-env", str(tmp_path), "--ignore", "yaml", "--ignore", "PIL")
+
+    assert completed.returncode == 1
+    assert completed.stdout.splitlines() == [
+        "undeclared: ujson (ujson, via name)  app.py:3",
+        "ignored: 2",
+    ]
+
+
+def test_ignore_flag_combines_with_pyproject_ignore_modules(tmp_path):
+    write(
+        tmp_path,
+        "pyproject.toml",
+        "[project]\nname='demo'\nversion='1'\ndependencies=[]\n"
+        "[tool.ghostimports]\nignore_modules=['yaml']\n",
+    )
+    write(tmp_path, "app.py", "import yaml\nimport PIL\n")
+
+    completed = run_cli("check", "--no-env", str(tmp_path), "--ignore", "PIL")
+
+    assert completed.returncode == 0
+    assert completed.stdout == "ignored: 2\n"
 
 
 def test_sample_without_exit_zero_exits_one():
