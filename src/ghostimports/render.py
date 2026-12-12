@@ -49,6 +49,12 @@ def _relative(path: Path, root: Path) -> Path:
     return path.relative_to(root) if path.is_absolute() and path.is_relative_to(root) else path
 
 
+def _relative_source(path: Path, root: Path) -> Path:
+    # Dependency files are joined onto the root as given, so a relative root
+    # leaves its own prefix on them.
+    return path.relative_to(root) if path.is_relative_to(root) else path
+
+
 def _import_message(bucket: str, finding: ImportFinding) -> str:
     target = f"{finding.module} ({finding.distribution})"
     if bucket == "undeclared":
@@ -70,7 +76,7 @@ def _findings(report: Report, root: Path) -> list[_Finding]:
                     None,
                     dependency.name,
                     "declared",
-                    _relative(dependency.source, root),
+                    _relative_source(dependency.source, root),
                     1,
                     f"{dependency.name} is declared but never imported",
                 )
